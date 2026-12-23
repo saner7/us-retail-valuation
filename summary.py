@@ -28,19 +28,36 @@ def dcf_range(run_kwargs: dict, method: str) -> dict:
 
     The bar covers every combination of WACC +/- FF_WACC_DELTA with terminal
     growth +/- FF_GROWTH_DELTA (Gordon) or exit multiple +/- FF_MULTIPLE_DELTA
-    (exit), i.e. a 3 x 3 grid around the base case."""
+    (exit), i.e. a 3 x 3 grid around the base case. Values can be negative here:
+    football_field_data() decides what may be shown."""
     w = run_kwargs["wacc_rate"]
     if method == "gordon":
         key, x, dx = "terminal_growth", run_kwargs["terminal_growth"], config.FF_GROWTH_DELTA
     else:
         key, x, dx = "exit_multiple", run_kwargs["exit_multiple"], config.FF_MULTIPLE_DELTA
     dw = config.FF_WACC_DELTA
-    values = [dcf.run_dcf(**{**run_kwargs, "wacc_rate": wi, key: xi})[method]["value_per_share"]
+    values = [dcf.run_dcf(**{**run_kwargs, "wacc_rate": wi, key: xi})[method]["raw_value_per_share"]
               for wi, xi in itertools.product([w - dw, w, w + dw], [x - dx, x, x + dx])]
     values = [v for v in values if not np.isnan(v)]
-    base = dcf.run_dcf(**run_kwargs)[method]["value_per_share"]
+    base = dcf.run_dcf(**run_kwargs)[method]["raw_value_per_share"]
     return {"low": min(values) if values else np.nan, "mid": base,
             "high": max(values) if values else np.nan}
+
+
+FF_COLUMNS = ["key", "label", "group", "low", "mid", "high", "basis", "bear", "bull", "not_meaningful"]
+
+
+def _hide_negative(row: dict, reason: str = None) -> dict:
+    """A share cannot be worth less than zero. If the mid value is zero or negative the whole row is
+    not meaningful: N/A, with the reason. If only the low end is, the bar starts at 0."""
+    mid, low = row.get("mid"), row.get("low")
+    if not pd.isna(mid) and mid <= 0:
+        reason = reason or "net debt is larger than the implied enterprise value, which makes the equity value negative"
+        return {**row, "low": np.nan, "mid": np.nan, "high": np.nan, "not_meaningful": reason,
+                "basis": f"Not meaningful: {reason}. {row['basis']}"}
+    if not pd.isna(low) and low < 0:
+        return {**row, "low": 0.0, "basis": f"{row['basis']}; low end set to 0 (negative equity value)"}
+    return row
 
 
 def football_field_data(companies: dict, run_kwargs: dict, target: str = None,
@@ -49,7 +66,8 @@ def football_field_data(companies: dict, run_kwargs: dict, target: str = None,
     """Rows in display order (top to bottom), as set in config.FOOTBALL_FIELD_ROWS.
     Columns: key, label, group, low, mid, high, basis (how the range was built,
     for tooltips and the Excel export), bear, bull (scenario values, DCF rows only,
-    from scenarios.run_scenarios(); the bar range itself is unchanged).
+    from scenarios.run_scenarios(); the bar range itself is unchanged), not_meaningful
+    (the reason, if the row has a zero or negative value per share and so shows N/A).
     `precedent_row` (precedents.football_field_row) adds "Precedents: EV / EBITDA";
     without it that row is left out; `lbo_row` (lbo.football_field_row) likewise
     adds "LBO analysis"."""
@@ -81,8 +99,8 @@ def football_field_data(companies: dict, run_kwargs: dict, target: str = None,
     if pd.isna(w):     # no risk-free rate yet: no DCF rows (shown as N/A elsewhere)
         row_order = [k for k in row_order if not k.startswith("dcf_")]
     if pd.isna(w):
-        return pd.DataFrame([{"key": k, **rows[k]} for k in row_order if k in rows],
-                            columns=["key", "label", "group", "low", "mid", "high", "basis", "bear", "bull"])
+        return pd.DataFrame([{"key": k, **_hide_negative(rows[k])} for k in row_order if k in rows],
+                            columns=FF_COLUMNS)
     rows["dcf_exit"] = {"label": "DCF: Exit multiple", "group": GROUPS["dcf"],
                         **dcf_range(run_kwargs, "exit"),
                         "basis": f"WACC {w - dw:.1%}-{w + dw:.1%}, exit EV/EBITDA "
@@ -97,9 +115,10 @@ def football_field_data(companies: dict, run_kwargs: dict, target: str = None,
         for key, method in [("dcf_exit", "exit"), ("dcf_gordon", "gordon")]:
             for s in ("bear", "bull"):
                 rows[key][s] = scenario_runs[s]["result"][method]["value_per_share"]
-    out = pd.DataFrame([{"key": k, **rows[k]} for k in row_order if k in rows],
-                       columns=["key", "label", "group", "low", "mid", "high", "basis", "bear", "bull"])
-    return out
+    base = dcf.run_dcf(**run_kwargs)
+    reasons = {"dcf_exit": base["exit"]["not_meaningful"], "dcf_gordon": base["gordon"]["not_meaningful"]}
+    return pd.DataFrame([{"key": k, **_hide_negative(rows[k], reasons.get(k))} for k in row_order if k in rows],
+                        columns=FF_COLUMNS)
 
 
 def wacc_warning(model: dict) -> str | None:
@@ -310,6 +329,30 @@ def data_warnings(data: dict, target: str, peers: list) -> list:
     return out
 
 
+def small_group_warning(data: dict, target: str, peers: list) -> str | None:
+    """Fewer than MIN_PEERS_FOR_QUARTILES valid peers behind a multiple of the football field:
+    one or two companies then decide the comps values and the default exit multiple."""
+    least = config.MIN_PEERS_FOR_QUARTILES
+    table, _ = comps.multiples_table(data["companies"])
+    stats = comps.peer_stats(table, peers)
+    # banks and insurers have no EV/EBITDA; the financial-company warning covers that
+    keys = ["pe", "pb"] if is_financial(data, target) else ["ev_ebitda", "pe", "ev_sales"]
+    counts = {k: int(stats.loc["count", k]) for k in keys}
+    if min(counts.values()) >= least:
+        return None
+    few = ", ".join(f"{comps.LABELS[k]} {n}" for k, n in counts.items() if n < least)
+    text = (f"Small peer group: fewer than {least} valid peers ({few}). One or two companies can decide these comps "
+            "values, and their ranges use min-max instead of the 25th-75th percentile.")
+    n = counts.get("ev_ebitda", least)
+    if n == 0:
+        text += " There is no valid peer EV/EBITDA, so there is no default exit multiple."
+    elif n < least:
+        source = "that one peer's EV/EBITDA" if n == 1 else f"the median EV/EBITDA of only {n} peers"
+        text += (f" The default exit multiple ({stats.loc['median', 'ev_ebitda']:.1f}x) is {source}, so the exit "
+                 "multiple DCF depends on it too.")
+    return text + " Add more peers before relying on these values."
+
+
 def analysis_warnings(data: dict, target: str, peers: list) -> list:
     """Everything the user should know about the chosen group, as
     [{"level": "warning" | "info", "text": ...}], most important first.
@@ -323,9 +366,8 @@ def analysis_warnings(data: dict, target: str, peers: list) -> list:
     if not loaded_peers:
         out.append({"level": "warning", "text": "No peer could be loaded, so there are no trading multiples "
                                                 "and no default exit multiple."})
-    elif len(loaded_peers) < config.MIN_PEERS_FOR_QUARTILES:
-        out.append({"level": "info", "text": f"Only {len(loaded_peers)} peers: the comps ranges use min-max "
-                                             f"instead of the 25th-75th percentile."})
+    elif (small := small_group_warning(data, target, loaded_peers)):
+        out.append({"level": "warning", "text": small})
 
     t_meta = companies[target]["meta"]
     industry = t_meta.get("industry") or "unknown industry"
@@ -368,7 +410,7 @@ def analysis_warnings(data: dict, target: str, peers: list) -> list:
             f"Use the {rf['guidance']}. The DCF shows N/A until it is entered.")})
     elif rf.get("data_source") == "unavailable":
         out.append({"level": "warning", "text": (
-            f"The risk-free rate could not be downloaded ({rf.get('error', '')}). Enter the "
+            f"The risk-free rate could not be downloaded and there is no saved copy. Enter the "
             f"{rf['guidance']} in the sidebar; the DCF shows N/A until then.")})
 
     unchecked = [t for t in [target] + loaded_peers if t not in config.ONE_OFFS_REVIEWED]

@@ -122,5 +122,5 @@ def football_field_row(target_values: dict, deals: pd.DataFrame) -> dict | None:
         return None
     m_lo, m_mid, m_hi = v["multiples"]
     return {"label": "Precedents: EV / EBITDA", "group": "Precedent transactions", "low": lo, "mid": mid, "high": hi,
-            "basis": f"{v['method'].replace('peers', 'deals')}: {m_lo:.1f}x / {m_mid:.1f}x / {m_hi:.1f}x"
+            "basis": f"{v['method'].replace('peer', 'deal')}: {m_lo:.1f}x / {m_mid:.1f}x / {m_hi:.1f}x"
                      + (" (small sample)" if v["small_sample"] else "")}

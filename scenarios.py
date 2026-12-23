@@ -133,13 +133,20 @@ def weights_ok(weights: dict) -> bool:
 
 def weighted_value(values: dict, weights: dict) -> float:
     """Probability-weighted value: sum of value x weight. NaN if the weights do
-    not add up to 100% or a scenario value is missing (never rescaled)."""
+    not add up to 100% or a scenario value is missing or not meaningful (never rescaled)."""
     if not weights_ok(weights):
         return np.nan
     vals = [values[s] for s in config.SCENARIOS]
     if any(v is None or math.isnan(v) for v in vals):
         return np.nan
     return float(sum(values[s] * weights[s] for s in config.SCENARIOS))
+
+
+def not_meaningful_notes(runs: dict) -> list:
+    """One line per scenario and DCF method whose value per share is N/A because it would be zero or negative."""
+    return [f"{config.SCENARIO_LABELS[s]}, {label}: {reason}." for s in config.SCENARIOS
+            for method, label in (("gordon", "Gordon growth"), ("exit", "exit multiple"))
+            if (reason := runs[s]["result"][method]["not_meaningful"])]
 
 
 def results_table(runs: dict, weights: dict) -> pd.DataFrame:

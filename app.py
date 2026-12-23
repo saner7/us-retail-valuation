@@ -537,21 +537,24 @@ tab_summary, tab_dcf, tab_lbo, tab_ma, tab_sc, tab_comps, tab_prec, tab_data = s
 
 with tab_summary:
     g, e = result["gordon"], result["exit"]
-    ev_ebitda = ff.set_index("key").loc["ev_ebitda"] if "ev_ebitda" in set(ff["key"]) else None
-    # One figure per method, in the order of the football field below
-    methods = [("DCF: Exit multiple", e["value_per_share"]), ("DCF: Gordon growth", g["value_per_share"])]
-    if lbo_row:
-        methods.insert(0, (f"LBO: price for {lbo_inputs['target_irr']:.0%} IRR", lbo_row["mid"]))
-    if prec_row:
-        methods.insert(0, ("Precedents: EV/EBITDA", prec_row["mid"]))
-    if ev_ebitda is not None:
-        methods.insert(0, ("Comps: EV/EBITDA", ev_ebitda["mid"]))
+    by_key = ff.set_index("key")
+    # One figure per method, in the order of the football field below; DCF figures are always shown (N/A without a WACC)
+    methods = [(label, by_key.loc[key]) for key, label in [
+        ("ev_ebitda", "Comps: EV/EBITDA"), ("prec_ev_ebitda", "Precedents: EV/EBITDA"),
+        ("lbo", f"LBO: price for {lbo_inputs['target_irr']:.0%} IRR")] if key in by_key.index]
+    methods += [(label, {"mid": r["value_per_share"], "not_meaningful": r["not_meaningful"]})
+                for label, r in [("DCF: Exit multiple", e), ("DCF: Gordon growth", g)]]
     st.subheader("Value per share by method")
-    for col, (label, value) in zip(st.container(key="figures").columns(len(methods)), methods):
-        col.metric(label, cur(value), **ui.vs_price(value, price))
+    for col, (label, row) in zip(st.container(key="figures").columns(len(methods)), methods):
+        col.metric(label, cur(row["mid"]), **ui.vs_price(row["mid"], price, not _missing(row["not_meaningful"])))
+    for _, row in ff[ff["not_meaningful"].notna() & (ff["group"] != "DCF")].iterrows():     # the DCF's are listed below
+        st.warning(f"{row['label']}: the value per share is N/A (not meaningful) because {row['not_meaningful']}.")
+    dcf_na = [w for w in result["warnings"] if "not meaningful" in w]
+    for w in dcf_na:
+        st.warning(w)
 
-    st.plotly_chart(charts.football_field(ff, price, f"{TARGET} football field: value per share", CCY),
-                    width="stretch")
+    st.container(key="football").plotly_chart(          # the key: see the phone rules in ui.py
+        charts.football_field(ff, price, f"{TARGET} football field: value per share", CCY), width="stretch")
     st.caption(f"Bars: comps = peer 25th-75th percentile (min-max with fewer than {config.MIN_PEERS_FOR_QUARTILES} "
                "peers), tick = median; DCF = WACC "
                f"±{config.FF_WACC_DELTA:.1%} x terminal growth ±{config.FF_GROWTH_DELTA:.1%} "
@@ -574,7 +577,7 @@ with tab_summary:
         r3.metric("Exit EV/EBITDA", mult(reverse["exit_multiple"]),
                   f"model {mult(kw['exit_multiple'])}", delta_color="off", delta_arrow="off")
 
-    for w in result["warnings"] + ([lw] if (lw := summary.wacc_warning(model)) else []):
+    for w in [w for w in result["warnings"] if w not in dcf_na] + ([lw] if (lw := summary.wacc_warning(model)) else []):
         st.warning(w)
 
     with st.expander("Football field data"):
@@ -672,6 +675,8 @@ with tab_dcf:
         vt.loc["Cross-check"] = [f"implies {mult(g['implied_exit_multiple'])}",
                                  f"implies g = {pct(e['implied_growth'])}"]
         ui.table(vt, total=["= Enterprise value", "= Equity value"], highlight=["= Value per share"], label="Valuation")
+        for w in result["warnings"]:
+            st.warning(w)
 
     st.subheader("Sensitivity")
     if not HAS_DCF:
@@ -679,14 +684,15 @@ with tab_dcf:
     else:
         tables = dcf.sensitivity_tables(kw)
         h1, h2 = st.columns(2)
-        h1.plotly_chart(charts.sensitivity_heatmap(tables["gordon"], price, "Gordon growth: value per share",
-                                                   base_x=kw["terminal_growth"], base_wacc=kw["wacc_rate"],
-                                                   currency=CCY),
-                        width="stretch")
-        h2.plotly_chart(charts.sensitivity_heatmap(tables["exit"], price, "Exit multiple: value per share",
-                                                   x_is_multiple=True, base_x=kw["exit_multiple"],
-                                                   base_wacc=kw["wacc_rate"], currency=CCY),
-                        width="stretch")
+        ui.heatmap(charts.sensitivity_heatmap(tables["gordon"], price, "Gordon growth: value per share",
+                                              base_x=kw["terminal_growth"], base_wacc=kw["wacc_rate"],
+                                              currency=CCY), "gordon", h1)
+        ui.heatmap(charts.sensitivity_heatmap(tables["exit"], price, "Exit multiple: value per share",
+                                              x_is_multiple=True, base_x=kw["exit_multiple"],
+                                              base_wacc=kw["wacc_rate"], currency=CCY), "exit", h2)
+        if any(t.isna().any(axis=None) for t in tables.values()):
+            st.caption("N/A: no meaningful value per share. The equity value would be zero or negative, an input is "
+                       "missing, or terminal growth is not below the WACC.")
 
 
 # ---------------------------------------------------------------------------
@@ -815,13 +821,11 @@ with tab_lbo:
 
         st.subheader("Sensitivity: sponsor IRR")
         h1, h2 = st.columns(2)
-        h1.plotly_chart(charts.irr_heatmap(lbo.irr_entry_exit(lbo_kw, tv, lbo_inputs), lbo_inputs["target_irr"],
-                                           "Entry x exit multiple", (e["entry_multiple"], x["multiple"])),
-                        width="stretch")
-        h2.plotly_chart(charts.irr_heatmap(lbo.irr_leverage_exit(lbo_kw, tv, lbo_inputs), lbo_inputs["target_irr"],
-                                           "Total leverage x exit multiple",
-                                           (r["credit"]["entry_leverage"], x["multiple"])),
-                        width="stretch")
+        ui.heatmap(charts.irr_heatmap(lbo.irr_entry_exit(lbo_kw, tv, lbo_inputs), lbo_inputs["target_irr"],
+                                      "Entry x exit multiple", (e["entry_multiple"], x["multiple"])), "entry", h1)
+        ui.heatmap(charts.irr_heatmap(lbo.irr_leverage_exit(lbo_kw, tv, lbo_inputs), lbo_inputs["target_irr"],
+                                      "Total leverage x exit multiple",
+                                      (r["credit"]["entry_leverage"], x["multiple"])), "leverage", h2)
         st.caption(f"Exit columns: {TARGET}'s current multiple ±1x and exit at the entry multiple (\"= entry\": each "
                    "row's own entry multiple; right table: the entry multiple of your case). Leverage changes "
                    f"through the {config.LBO_TRANCHES[0]['name']}.")
@@ -1197,12 +1201,12 @@ with tab_ma:
             st.subheader(f"Sensitivity: Year 1 EPS vs standalone ({basis_label})")
             h1, h2 = st.columns(2)
             t1 = merger.sensitivity_premium_stock(acq, tgt, inp, basis)
-            h1.plotly_chart(charts.accretion_heatmap(t1, "Premium x share paid in stock", (r["premium"], inp["stock_pct"])),
-                            width="stretch")
+            ui.heatmap(charts.accretion_heatmap(t1, "Premium x share paid in stock", (r["premium"], inp["stock_pct"])),
+                       "stock", h1)
             t2 = merger.sensitivity_synergy_premium(acq, tgt, inp, basis)
-            h2.plotly_chart(charts.accretion_heatmap(
+            ui.heatmap(charts.accretion_heatmap(
                 t2, "Cost synergies x premium", (inp["cost_synergies"] / tgt["revenue"], r["premium"]),
-                row_fmt=lambda x: f"{x:.1%}"), width="stretch")
+                row_fmt=lambda x: f"{x:.1%}"), "synergies", h2)
 
             # --- pro forma credit, downloads, simplifications --------------------------------
             cr = r["credit"]
@@ -1271,6 +1275,10 @@ with tab_sc:
              highlight=[labels["gordon_value"], labels["exit_value"]],
              sections={labels["revenue_y5"]: "Operations", labels["gordon_ev"]: "Gordon growth",
                        labels["exit_ev"]: "Exit multiple"})
+    if (sc_na := scenarios.not_meaningful_notes(sc_runs)):
+        st.warning("**N/A = not meaningful.** A share cannot be worth less than zero, so no value per share is shown "
+                   "where the equity value is negative, and no probability-weighted value for that method:\n\n"
+                   + "\n".join(f"- {t}" for t in sc_na))
     st.caption("Probability-weighted value = Bear x weight + Base x weight + Bull x weight, for each DCF method.")
     if HAS_DCF:
         st.plotly_chart(charts.scenario_chart(sc_results, price, f"{TARGET} scenarios: value per share", CCY),

@@ -138,7 +138,7 @@ def valuation_range(stats_col: pd.Series, min_peers: int = None):
     if n >= min_peers:
         return stats_col["p25"], stats_col["median"], stats_col["p75"], \
             f"25th-75th percentile ({int(n)} peers)"
-    return stats_col["min"], stats_col["median"], stats_col["max"], f"min-max (only {int(n)} peers)"
+    return stats_col["min"], stats_col["median"], stats_col["max"], f"min-max (only {int(n)} peer{"" if n == 1 else "s"})"
 
 
 def implied_value(target_values: dict, multiple_name: str, multiples: tuple) -> dict:
