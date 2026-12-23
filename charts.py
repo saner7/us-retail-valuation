@@ -27,6 +27,7 @@ SURFACE = "#ffffff"
 MARKET_BAR, METHOD_BAR = "#8b9793", "#3d8f7a"
 GROUP_COLORS = {"Market": MARKET_BAR, "Trading comps": METHOD_BAR, "Precedent transactions": METHOD_BAR,
                 "LBO": METHOD_BAR, "DCF": METHOD_BAR}
+TITLE_FONT = {"family": "Source Serif, Georgia, serif", "size": 18, "color": INK, "weight": 500}
 FONT = {"family": "IBM Plex Sans, Helvetica, Arial, sans-serif", "color": INK}
 
 
@@ -64,7 +65,7 @@ def sensitivity_heatmap(table, current_price: float, title: str, x_is_multiple: 
 
     fig.update_layout(
         title={"text": f"{title}<br><sup>Current price {sym}{current_price:,.2f} "
-                       f"(gray). Red: below, blue: above. Base case outlined.</sup>", "x": 0},
+                       f"(gray). Red: below, blue: above. Base case outlined.</sup>", "x": 0, "font": TITLE_FONT},
         # type=category: otherwise Plotly reads labels such as "7.5%" as numbers and misplaces the cells
         xaxis={"title": table.columns.name, "side": "bottom", "tickfont": {"color": MUTED}, "type": "category"},
         yaxis={"title": "WACC", "autorange": "reversed", "tickfont": {"color": MUTED}, "type": "category"},
@@ -97,7 +98,7 @@ def irr_heatmap(table: pd.DataFrame, target_irr: float, title: str, highlight=No
         fig.add_shape(type="rect", x0=i - 0.5, x1=i + 0.5, y0=j - 0.5, y1=j + 0.5,
                       line={"color": INK, "width": 2})
     fig.update_layout(
-        title={"text": f"{title}<br><sup>Target IRR {target_irr:.0%} (gray). Red: below, blue: above. Your case outlined.</sup>", "x": 0},
+        title={"text": f"{title}<br><sup>Target IRR {target_irr:.0%} (gray). Red: below, blue: above. Your case outlined.</sup>", "x": 0, "font": TITLE_FONT},
         xaxis={"title": table.columns.name, "tickfont": {"color": MUTED}, "type": "category"},
         yaxis={"title": table.index.name, "autorange": "reversed", "tickfont": {"color": MUTED}, "type": "category"},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
@@ -130,7 +131,7 @@ def eps_waterfall(bridge: pd.DataFrame, title: str, currency: str = "USD") -> go
     hi = max(bridge["value"].iloc[0], bridge["value"].iloc[-1], running.max())
     pad = max((hi - lo) * 0.25, abs(hi) * 0.02)
     fig.update_layout(
-        title={"text": title, "x": 0}, showlegend=False, plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
+        title={"text": title, "x": 0, "font": TITLE_FONT}, showlegend=False, plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
         yaxis={"title": f"EPS ({currency})", "tickprefix": sym, "range": [lo - pad, hi + pad], "gridcolor": GRID,
                "zeroline": False, "tickfont": {"color": MUTED}},
         xaxis={"tickfont": {"color": INK, "size": 11}, "tickangle": 0},
@@ -156,7 +157,7 @@ def accretion_heatmap(table: pd.DataFrame, title: str, highlight: tuple = None,
         j = min(range(len(table.index)), key=lambda k: abs(table.index[k] - highlight[0]))
         fig.add_shape(type="rect", x0=i - 0.5, x1=i + 0.5, y0=j - 0.5, y1=j + 0.5, line={"color": INK, "width": 2})
     fig.update_layout(
-        title={"text": f"{title}<br><sup>Red: dilutive, blue: accretive. Your case outlined.</sup>", "x": 0},
+        title={"text": f"{title}<br><sup>Red: dilutive, blue: accretive. Your case outlined.</sup>", "x": 0, "font": TITLE_FONT},
         xaxis={"title": table.columns.name, "tickfont": {"color": MUTED}, "type": "category"},
         yaxis={"title": table.index.name, "autorange": "reversed", "tickfont": {"color": MUTED}, "type": "category"},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
@@ -224,7 +225,7 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
     lo, hi = min(values), max(values)
     pad = max((hi - lo) * 0.12, abs(hi) * 0.05)   # room for the "$123" labels outside the bar ends
     fig.update_layout(
-        title={"text": title, "x": 0},
+        title={"text": title, "x": 0, "font": TITLE_FONT},
         barmode="overlay", bargap=0.35,
         xaxis={"title": f"Value per share ({currency})", "tickprefix": sym, "range": [max(lo - pad, 0), hi + pad],
                "gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}},
@@ -265,7 +266,7 @@ def scenario_chart(table, current_price: float, title: str, currency: str = "USD
                        text=f"Current price {sym}{current_price:,.2f}", showarrow=False,
                        font={"size": 12, "color": INK})
     fig.update_layout(
-        title={"text": title, "x": 0},
+        title={"text": title, "x": 0, "font": TITLE_FONT},
         xaxis={"title": f"Value per share ({currency})", "tickprefix": sym, "gridcolor": GRID,
                "zeroline": False, "tickfont": {"color": MUTED}},
         # Extra room above the top row so its value labels are not clipped

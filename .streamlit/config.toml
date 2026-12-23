@@ -24,11 +24,11 @@ redBackgroundColor = "#fdeeed"
 yellowTextColor = "#6b4e00"
 yellowBackgroundColor = "#fdf6e0"
 font = "'IBM Plex Sans', Helvetica, Arial, sans-serif"
-headingFont = "'IBM Plex Sans', Helvetica, Arial, sans-serif"
-headingFontSizes = ["2rem", "1.375rem", "1.125rem", "1rem", "1rem", "1rem"]
-headingFontWeights = [600, 600, 600, 600, 600, 600]
-metricValueFontSize = "1.75rem"
-metricValueFontWeight = 600
+headingFont = "'Source Serif', Georgia, serif"     # comes with Streamlit
+headingFontSizes = ["2.75rem", "1.75rem", "1.4375rem", "1rem", "1rem", "1rem"]
+headingFontWeights = [500, 500, 500, 600, 600, 600]
+metricValueFontSize = "2.125rem"
+metricValueFontWeight = 500
 baseRadius = "4px"
 showWidgetBorder = true
 dataframeHeaderBackgroundColor = "#f1f4f3"
@@ -45,9 +45,14 @@ url = "app/static/fonts/ibm-plex-sans-latin-ext-wght-normal.woff2"
 weight = "100 700"
 unicodeRange = "U+0100-02BA, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0"
 
+# Deep green control panel with a brass accent; brass is used nowhere for data
 [theme.sidebar]
-backgroundColor = "#f1f4f3"
-secondaryBackgroundColor = "#ffffff"
+backgroundColor = "#0e2a24"
+secondaryBackgroundColor = "#173a32"
+textColor = "#edf3f0"
+primaryColor = "#d3b478"
+borderColor = "#3d6157"
+linkColor = "#d3b478"
 
 [client]
 toolbarMode = "viewer"        # hide developer options (e.g. "Deploy") from visitors

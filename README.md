@@ -120,7 +120,8 @@ group) or type any Yahoo Finance ticker and its peers.
   text. Revenue growth and the EBITDA margin are set by a start (Year 1) and an end (Year 5)
   value; an optional year-by-year table overrides individual years.
 - **Design**: the theme (colors, font) is in `.streamlit/config.toml`, the tables and the small stylesheet
-  in `ui.py`. Green is the interface accent; blue and red only mean above / below the current price (or
+  in `ui.py`. Green is the interface accent, with brass
+  only in the sidebar; blue and red only mean above / below the current price (or
   accretive / dilutive). In the LBO and M&A tabs the results come first and the inputs below them.
   Buttons respond to hover and click, except when the system asks for reduced motion.
 - **Football field**, top to bottom: 52-week trading range, comps EV/EBITDA, P/E and EV/Sales
