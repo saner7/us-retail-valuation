@@ -27,10 +27,13 @@ import peers
 import precedents
 import scenarios
 import summary
+import ui
 
 YEARS = [f"Year {i}" for i in range(1, config.PROJECTION_YEARS + 1)]
 
-st.set_page_config(page_title="Company valuation", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Company valuation", page_icon=":material/monitoring:", layout="wide",
+                   initial_sidebar_state=330)
+ui.style()
 
 
 # ---------------------------------------------------------------------------
@@ -47,11 +50,6 @@ def pct(x, digits=1):
 
 def mult(x):
     return "NM" if _missing(x) else f"{x:.1f}x"
-
-
-def rows_height(df: pd.DataFrame) -> int:
-    """Height that shows every row of a table without an inner scrollbar."""
-    return 35 * (len(df) + 1) + 3
 
 
 def money(x):
@@ -152,9 +150,9 @@ with st.sidebar:
             side_warnings.append(w)
         for w in side_warnings:
             st.warning(w)
-        b1, b2 = st.columns(2)
-        b1.button("Use suggested peers", on_click=fill_peers)
-        if b2.button("Analyze", type="primary"):
+        analyze = st.button("Analyze", type="primary", width="stretch")
+        st.button("Use suggested peers", on_click=fill_peers, width="stretch")
+        if analyze:
             st.session_state.sel_target = target_sp
             st.session_state.sel_peers = ", ".join(chosen)
             # the bank / insurer warning is already shown at the top by summary.analysis_warnings
@@ -333,27 +331,33 @@ with st.sidebar:
                f"{fetched.replace('T', ' ')}. Saved fallback data for {TARGET}: {snap or 'none'}. "
                f"Peers used: {', '.join(PEERS) or 'none'}. Amounts in {CCY}.")
     c1, c2 = st.columns(2)
-    if c1.button("Refresh data", help="Ignore the 24h cache and download again"):
+    if c1.button("Refresh data", width="stretch", help="Ignore the 24h cache and download again"):
         st.session_state.refresh_token += 1
         st.session_state.refresh_for = tickers
         st.rerun()
-    c2.button("Reset inputs", on_click=reset_inputs)
+    c2.button("Reset inputs", on_click=reset_inputs, width="stretch")
 
-    def widget(name, step):
+    def widget(name, step, where=st, short=None):
         label, kind, help_text = INPUTS[name]
-        st.number_input(label, key=f"in_{name}", step=step, format="%.2f", help=help_text)
+        where.number_input(short or label, key=f"in_{name}", step=step, format="%.2f", help=help_text)
 
-    st.subheader("Operating assumptions")
-    for name in ["growth_start", "growth_end", "terminal_growth", "margin_start", "margin_end",
-                 "da_pct", "capex_pct", "nwc_pct", "tax_rate"]:
-        widget(name, 0.1)
-    st.subheader("WACC")
-    for name in ["risk_free", "beta", "equity_risk_premium", "country_risk_premium", "credit_spread"]:
-        widget(name, 0.05 if name == "beta" else 0.1)
-    st.subheader("Terminal value")
-    widget("exit_multiple", 0.5)
-    st.checkbox("Mid-year convention", key="in_mid_year",
-                help="Cash flows arrive during the year, so they are discounted half a year less.")
+    with st.expander("Operating assumptions", expanded=True):
+        for title, start, end in [("Growth", "growth_start", "growth_end"), ("Margin", "margin_start", "margin_end")]:
+            st.markdown("**Revenue growth (%)**" if title == "Growth" else "**EBITDA margin (%)**")
+            first, last = st.columns(2)
+            widget(start, 0.1, first, f"{title}, Y1")
+            widget(end, 0.1, last, f"{title}, Y{config.PROJECTION_YEARS}")
+        for name in ["da_pct", "capex_pct", "nwc_pct", "tax_rate"]:
+            widget(name, 0.1)
+    # open when the user has to type a rate that could not be downloaded
+    with st.expander("WACC", expanded=_missing(defaults["risk_free"])):
+        for name in ["risk_free", "beta", "equity_risk_premium", "country_risk_premium", "credit_spread"]:
+            widget(name, 0.05 if name == "beta" else 0.1)
+    with st.expander("Terminal value", expanded=False):
+        widget("terminal_growth", 0.1)
+        widget("exit_multiple", 0.5)
+        st.checkbox("Mid-year convention", key="in_mid_year",
+                    help="Cash flows arrive during the year, so they are discounted half a year less.")
 
 choices = {name: _from_widget(name, st.session_state[f"in_{name}"]) for name in INPUTS}
 choices["mid_year"] = st.session_state["in_mid_year"]
@@ -497,8 +501,14 @@ mtable, exclusions = comps.multiples_table(companies)
 pstats = comps.peer_stats(mtable, PEERS)
 price = tv["price"]
 
-st.title(f"{NAME} ({TARGET}) valuation")
-st.caption(f"Trading comparables, precedent transactions, LBO and DCF with scenarios. Amounts in {CCY}. For educational purposes only, not investment advice.")
+head_title, head_price = st.columns([3, 1], vertical_alignment="center")
+head_title.title(f"{NAME} ({TARGET}) valuation")
+range_52w = [tv.get("low_52w"), tv.get("high_52w")]
+head_price.metric("Current share price", cur(price),
+                  None if any(_missing(x) for x in range_52w) else
+                  "52 weeks: " + " to ".join(cur(x) for x in range_52w).replace("$", "\\$"),
+                  delta_color="off", delta_arrow="off")
+head_title.caption(f"Trading comparables, precedent transactions, LBO and DCF with scenarios. Amounts in {CCY}. For educational purposes only, not investment advice.")
 
 for note in selection_notes:
     st.info(note)
@@ -528,14 +538,17 @@ tab_summary, tab_dcf, tab_lbo, tab_ma, tab_sc, tab_comps, tab_prec, tab_data = s
 with tab_summary:
     g, e = result["gordon"], result["exit"]
     ev_ebitda = ff.set_index("key").loc["ev_ebitda"] if "ev_ebitda" in set(ff["key"]) else None
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Current share price", cur(price))
-    def vs_price(x):
-        return None if _missing(x) else pct(x) + " vs price"
-    m2.metric("DCF: Gordon growth", cur(g["value_per_share"]), vs_price(g["upside"]))
-    m3.metric("DCF: Exit multiple", cur(e["value_per_share"]), vs_price(e["upside"]))
+    # One figure per method, in the order of the football field below
+    methods = [("DCF: Exit multiple", e["value_per_share"]), ("DCF: Gordon growth", g["value_per_share"])]
+    if lbo_row:
+        methods.insert(0, (f"LBO: price for {lbo_inputs['target_irr']:.0%} IRR", lbo_row["mid"]))
+    if prec_row:
+        methods.insert(0, ("Precedents: EV/EBITDA", prec_row["mid"]))
     if ev_ebitda is not None:
-        m4.metric("Comps: EV/EBITDA median", cur(ev_ebitda["mid"]), vs_price(ev_ebitda["mid"] / price - 1))
+        methods.insert(0, ("Comps: EV/EBITDA", ev_ebitda["mid"]))
+    st.subheader("Value per share by method")
+    for col, (label, value) in zip(st.columns(len(methods)), methods):
+        col.metric(label, cur(value), **ui.vs_price(value, price))
 
     st.plotly_chart(charts.football_field(ff, price, f"{TARGET} football field: value per share", CCY),
                     width="stretch")
@@ -568,12 +581,13 @@ with tab_summary:
         view = ff[["label", "low", "mid", "high", "basis"]].copy()
         for c in ["low", "mid", "high"]:
             view[c] = view[c].map(cur)
-        st.dataframe(view.set_index("label"), width="stretch")
+        ui.table(view.rename(columns=str.capitalize).set_index("Label").rename_axis("Method"), text=["Basis"],
+                 label="Football field data")
 
     excel_key = repr((tickers, companies[TARGET]["meta"].get("fetched_at"), sorted(choices.items()),
                       sorted((k, sorted(v.items())) for k, v in sc_values.items()), sorted(weights.items()),
                       sorted(prec_settings.items()), prec_all.to_csv(index=False), repr(lbo_inputs), lbo_sc))
-    st.download_button("Download Excel model", type="primary",
+    st.download_button("Download Excel model", type="primary", icon=":material/download:",
                        data=excel_bytes(excel_key, data, choices, TARGET, tuple(PEERS), sc_values, weights,
                                         prec_all, prec_settings, lbo_inputs, config.SCENARIOS.index(lbo_sc) + 1),
                        file_name=f"{TARGET}_valuation.xlsx",
@@ -598,7 +612,7 @@ with tab_dcf:
                      "All years (growth: CAGR)": pct(r["all_years_avg"]),
                      f"Last {n} years": pct(r[f"last_{n}y_avg"]),
                      "Latest year": pct(r["latest_year"]), "TTM": pct(r["ttm"])})
-    st.dataframe(pd.DataFrame(rows).set_index("Assumption"), width="stretch")
+    ui.table(pd.DataFrame(rows).set_index("Assumption"), label="Assumptions vs history")
     st.caption("Change the assumptions in the sidebar. EBITDA TTM margin is after removing one-off items "
                "(manual overrides, see Data & quality).")
 
@@ -623,7 +637,8 @@ with tab_dcf:
         f = pct if key in ("revenue_growth", "ebitda_margin") else \
             (lambda x: f"{x:.3f}") if key in ("discount_period", "discount_factor") else money
         out.loc[labels[key]] = proj.loc[key].map(f).values
-    st.dataframe(out, width="stretch", height=rows_height(out))
+    ui.table(out, highlight=["FCFF"], label="Cash flow projection",
+             sections={"Revenue": "Operating result", "Capex": "Free cash flow", "Discount period": "Discounting"})
 
     c1, c2 = st.columns(2)
     with c1:
@@ -639,7 +654,8 @@ with tab_dcf:
                      ("= After-tax cost of debt", pct(w["after_tax_cost_of_debt"], 2)),
                      ("Weight of equity / debt", f"{pct(w['weight_equity'])} / {pct(w['weight_debt'])}"),
                      ("= WACC", pct(w["wacc"], 2))]
-        st.dataframe(pd.DataFrame(wacc_rows, columns=["", "Value"]).set_index(""), width="stretch")
+        ui.table(pd.DataFrame(wacc_rows, columns=["", "Value"]).set_index(""), total=["= WACC"], label="WACC",
+                 highlight=["= Cost of equity", "= After-tax cost of debt"])
         hist_kd = dcf.default_inputs(data, TARGET, PEERS)["historical_cost_of_debt"]
         st.caption(f"Debt excludes lease liabilities (ASC 842). Historical interest expense / debt: "
                    f"{pct(hist_kd)} (reference only; reflects older, cheaper bonds).")
@@ -655,7 +671,7 @@ with tab_dcf:
                           index=[label for label, _, _ in vrows])
         vt.loc["Cross-check"] = [f"implies {mult(g['implied_exit_multiple'])}",
                                  f"implies g = {pct(e['implied_growth'])}"]
-        st.dataframe(vt, width="stretch")
+        ui.table(vt, total=["= Enterprise value", "= Equity value"], highlight=["= Value per share"], label="Valuation")
 
     st.subheader("Sensitivity")
     if not HAS_DCF:
@@ -689,7 +705,10 @@ with tab_lbo:
         "pay per share and still earn its target return?** The fund (the *sponsor*) puts in equity, borrows "
         "the rest against the company's EBITDA, uses the cash flow to repay debt and sells after a few years. "
         "Operations come from the DCF projection of the chosen scenario.")
-    c = st.columns(4)
+    lbo_head = st.container()          # results first; filled below, once the inputs are drawn
+    st.subheader("Deal assumptions")
+    lbo_box = st.container(border=True)
+    c = lbo_box.columns(4)
     c[0].selectbox("Operating scenario", list(config.SCENARIO_LABELS.values()), key="lbo_scenario",
                    help="Revenue, EBITDA, D&A, capex, working capital and tax from this DCF scenario.")
     c[1].radio("Entry price set by", ["Premium", "Entry multiple"], key="lbo_mode", horizontal=True)
@@ -702,7 +721,7 @@ with tab_lbo:
     c[3].number_input("Exit EV / EBITDA (x)", key="lbo_exit_multiple", step=0.25, format="%.2f",
                       help=f"Default: {TARGET}'s current trading multiple ({mult(LBO_DEFAULTS['lbo_exit_multiple'])}), "
                            "not the entry multiple, which includes the premium (see the notes below).")
-    c = st.columns(4)
+    c = lbo_box.columns(4, vertical_alignment="bottom")
     c[0].selectbox("Exit year", list(range(1, config.PROJECTION_YEARS + 1)), key="lbo_exit_year")
     c[1].number_input("Target IRR (%)", key="lbo_target_irr", step=1.0, format="%.1f",
                       help="The fund's required annual return; the football field shows 15%-25%.")
@@ -711,52 +730,52 @@ with tab_lbo:
                            + (f", downloaded {short_rate.get('date')}." if short_rate.get("date") else ". Enter it."))
     c[3].number_input("Minimum cash (% of revenue)", key="lbo_min_cash", step=0.5, format="%.1f",
                       help="Illustrative assumption: cash the business keeps to operate; the rest repays debt.")
-    c = st.columns(4)
+    c = lbo_box.columns(4, vertical_alignment="bottom")
     c[0].number_input("Transaction fees (% of entry EV)", key="lbo_txn_fee", step=0.1, format="%.2f",
                       help="Illustrative assumption: advisory, legal and other deal costs.")
     c[1].number_input("Financing fees (% of new debt)", key="lbo_fin_fee", step=0.1, format="%.2f",
                       help="Illustrative assumption: arrangement fees paid to the lenders.")
-    c[3].button("Reset LBO inputs", on_click=reset_lbo)
-    st.data_editor(lbo_tranche_table(), key="lbo_tranches", width="stretch",
+    c[3].button("Reset LBO inputs", on_click=reset_lbo, width="stretch")
+    lbo_box.data_editor(lbo_tranche_table(), key="lbo_tranches", width="stretch",
                    column_config={"x EBITDA": st.column_config.NumberColumn(format="%.2f", step=0.25),
                                   "Spread (%)": st.column_config.NumberColumn(format="%.2f", step=0.05),
                                   "Amortization (% a year)": st.column_config.NumberColumn(format="%.2f", step=0.25),
                                   "Maturity (years)": st.column_config.NumberColumn(format="%d", step=1)})
-    st.caption(
+    lbo_box.caption(
         "Debt sizes, spreads, amortization, maturities and fees are **illustrative assumptions**, not market data. "
         f"{config.LBO_TRANCHES[0]['name']}: floating, base rate {pct(lbo_inputs['tranches'][0]['base_rate'], 2)} "
         f"(13-week T-bill, SOFR proxy) + spread, prepayable (cash sweep). {config.LBO_TRANCHES[1]['name']}: fixed, "
         f"10-year Treasury {pct(choices['risk_free'], 2)} (sidebar risk-free rate) + spread, repaid at maturity.")
 
     if not lbo_ready:
-        st.info("Enter the base rates (and a risk-free rate in the sidebar) to run the LBO; it needs positive EBITDA.")
+        lbo_head.info("Enter the base rates (and a risk-free rate in the sidebar) to run the LBO; it needs positive EBITDA.")
     else:
         r = lbo_result
         e, su, x, ret = r["entry"], r["sources_uses"], r["exit"], r["returns"]
         rng = lbo.price_range(lbo_kw, tv, lbo_inputs, r)
-        m = st.columns(5)
-        m[0].metric("Offer price", cur(e["offer_price"]), f"{pct(e['premium'])} premium", delta_color="off")
+        m = lbo_head.columns(5)
+        m[0].metric("Offer price", cur(e["offer_price"]), f"{pct(e['premium'])} premium", delta_color="off", delta_arrow="off")
         m[1].metric("Entry EV / EBITDA", mult(e["entry_multiple"]))
         m[2].metric("Sponsor IRR", pct(ret["irr"]))
         m[3].metric("MOIC", "N/A" if _missing(ret["moic"]) else f"{ret['moic']:.2f}x")
         m[4].metric(f"Max price for {pct(lbo_inputs['target_irr'], 0)} IRR", cur(rng["mid"]),
-                    None if _missing(rng["mid"]) else pct(rng["mid"] / price - 1) + " vs price")
-        st.caption("IRR: the yearly return on the sponsor's equity. MOIC: money out / money in. "
+                    **ui.vs_price(rng["mid"], price))
+        lbo_head.caption("IRR: the yearly return on the sponsor's equity. MOIC: money out / money in. "
                    "The maximum price keeps the exit multiple fixed.")
         for w in r["warnings"]:
-            st.warning(w)
+            lbo_head.warning(w)
 
         st.subheader(f"Sources and uses ({CCY})")
         a, b = st.columns(2)
         uses = pd.DataFrame({"Amount": [bn(v) for v in su["uses"].values()]}, index=list(su["uses"]))
         uses.loc["Total uses"] = bn(su["total"])
-        a.dataframe(uses, width="stretch", column_config={"_index": st.column_config.Column(width="medium")})
+        ui.table(uses.rename_axis("Uses"), a, total=["Total uses"], label="Uses")
         src = pd.DataFrame({"Amount": [bn(v) for v in su["sources"].values()],
                             "% of total": [pct(v / su["total"]) for v in su["sources"].values()],
                             "x EBITDA": [mult(v / e["ebitda"]) for v in su["sources"].values()]},
                            index=list(su["sources"]))
         src.loc["Total sources"] = [bn(su["total"]), "100.0%", mult(su["total"] / e["ebitda"])]
-        b.dataframe(src, width="stretch", column_config={"_index": st.column_config.Column(width="medium")})
+        ui.table(src.rename_axis("Sources"), b, total=["Total sources"], label="Sources")
         st.caption(f"Entry EV {bn(e['entry_ev'])} = offer price x shares + net debt. Existing debt is repaid; "
                    "the sponsor's equity is the balancing item.")
 
@@ -767,8 +786,11 @@ with tab_lbo:
         for row in sched.index:
             f = pct if row == "Interest / EBITDA" else mult if row in ratio_rows else bn
             view.loc[row] = sched.loc[row].map(f).values
-        st.dataframe(view, width="stretch", height=rows_height(view),
-                     column_config={"_index": st.column_config.Column(width="large")})
+        ui.table(view, label="Cash flow and debt schedule",
+                 highlight=["Free cash flow (after interest)"], total=["Total debt, end", "Net debt, end"],
+                 sections={"Revenue": "Operations", "Cash, start of year": "Cash available",
+                           **{f"{t['name']}: start": t["name"] for t in lbo_inputs["tranches"]},
+                           "Total debt, end": "Balances", "Total debt / EBITDA": "Credit ratios"})
         st.caption("Interest is charged on the debt at the start of each year (no circular reference). Interest above "
                    f"{config.LBO_INTEREST_DEDUCTION_CAP:.0%} of EBITDA is not tax-deductible (section 163(j), "
                    "simplified). Cash above the minimum repays the prepayable loan (cash sweep).")
@@ -779,14 +801,16 @@ with tab_lbo:
                      ("= Exit enterprise value", bn(x["ev"])), ("- Net debt at exit", bn(x["net_debt"])),
                      ("= Sponsor equity at exit", bn(x["equity"])), ("Sponsor equity at entry", bn(ret["equity_in"])),
                      ("MOIC", "N/A" if _missing(ret["moic"]) else f"{ret['moic']:.2f}x"), ("IRR", pct(ret["irr"]))]
-        a.dataframe(pd.DataFrame(exit_rows, columns=["", "Value"]).set_index(""), width="stretch")
+        ui.table(pd.DataFrame(exit_rows, columns=["", "Value"]).set_index(""), a, label="Exit and returns",
+                 total=["= Exit enterprise value", "= Sponsor equity at exit"], highlight=["MOIC", "IRR"])
         lo_irr, hi_irr = config.LBO_IRR_RANGE
         prices = pd.DataFrame({"Max price per share": [cur(rng["low"]), cur(rng["mid"]), cur(rng["high"])],
                                "vs current price": [pct(p / price - 1) if not _missing(p) else "N/A"
                                                     for p in (rng["low"], rng["mid"], rng["high"])]},
                               index=[f"{hi_irr:.0%} IRR", f"{lbo_inputs['target_irr']:.0%} IRR (target)",
                                      f"{lo_irr:.0%} IRR"])
-        b.dataframe(prices, width="stretch")
+        ui.table(prices, b, label="Maximum price by target return",
+                 highlight=[f"{lbo_inputs['target_irr']:.0%} IRR (target)"])
         b.caption(f"Current price {cur(price)}. These three prices are the LBO row of the football field.")
 
         st.subheader("Sensitivity: sponsor IRR")
@@ -955,8 +979,10 @@ with tab_ma:
                       "Year 2 grows each company's earnings at its DCF Base revenue growth."))
 
         # --- assumptions -------------------------------------------------------------
+        ma_head = st.container()       # results first; filled below, once the inputs are drawn
         st.subheader("Deal assumptions")
-        a = st.columns(4)
+        ma_box = st.container(border=True)
+        a = ma_box.columns(4)
         a[0].radio("Offer set by", ["Premium", "Offer price"], key="ma_price_mode", horizontal=True)
         if st.session_state["ma_price_mode"] == "Premium":
             a[1].number_input("Premium over the target's price (%)", key="ma_premium", step=1.0, format="%.1f",
@@ -965,10 +991,10 @@ with tab_ma:
             a[1].number_input(f"Offer price per share ({CCY})", key="ma_offer_price", step=1.0, format="%.2f")
         a[2].number_input("Paid in stock (%)", key="ma_stock", step=5.0, format="%.0f",
                           help="The rest is cash: the buyer's spare cash (above its minimum cash) first, then new debt.")
-        a[3].checkbox("Refinance the target's debt", key="ma_refi",
+        a[3].checkbox("Refinance target debt", key="ma_refi",
                       help="Off: the target's debt is assumed and its interest stays in its earnings. On: the debt is "
                            "repaid with new debt at the new rate.")
-        b = st.columns(4)
+        b = ma_box.columns(4, vertical_alignment="bottom")
         b[0].number_input("Interest rate on new debt (%)", key="ma_debt_rate", step=0.05, format="%.2f",
                           help="Illustrative assumption: 10-year Treasury + the credit spread used in the WACC.")
         b[1].number_input("Interest earned on cash (%)", key="ma_cash_rate", step=0.05, format="%.2f",
@@ -977,7 +1003,7 @@ with tab_ma:
                           help="The buyer's DCF tax rate (average of the last 3 fiscal years).")
         b[3].number_input("Transaction fees (% of target EV)", key="ma_fee", step=0.1, format="%.2f",
                           help="Illustrative assumption; one-off, not in the adjusted EPS.")
-        s = st.columns(4)
+        s = ma_box.columns(4, vertical_alignment="bottom")
         s[0].number_input("Cost synergies (% of target sales, run rate)", key="ma_cost_syn", step=0.1, format="%.2f",
                           help="Illustrative assumption.")
         s[1].number_input(f"Revenue synergies ({CCY}m of profit)", key="ma_rev_syn", step=10.0, format="%.0f",
@@ -985,7 +1011,7 @@ with tab_ma:
         s[2].number_input("Synergies realised, Year 1 (%)", key="ma_phase1", step=5.0, format="%.0f",
                           help="Illustrative assumption.")
         s[3].number_input("Synergies realised, Year 2 (%)", key="ma_phase2", step=5.0, format="%.0f")
-        p = st.columns(4)
+        p = ma_box.columns(4, vertical_alignment="bottom")
         p[0].number_input("Intangibles (% of the price above book value)", key="ma_intang", step=5.0, format="%.0f",
                           help="Illustrative: the part of the price paid above the target's book value that is "
                                "assigned to amortisable intangibles (brands, customer relationships). The rest is "
@@ -994,8 +1020,8 @@ with tab_ma:
         p[2].number_input("Integration cost (x run-rate synergies)", key="ma_integ", step=0.5, format="%.1f",
                           help="Illustrative assumption; one-off, not in the adjusted EPS.")
         p[3].number_input("Minimum cash kept (% of buyer sales)", key="ma_mincash", step=0.5, format="%.1f")
-        p[3].button("Reset M&A inputs", on_click=ma_reset, args=(defaults,))
-        with st.expander("Set directly (optional; leave empty to let the model work it out)", expanded=example_mode):
+        ma_box.button("Reset M&A inputs", on_click=ma_reset, args=(defaults,))
+        with ma_box.expander("Set directly (optional; leave empty to let the model work it out)", expanded=example_mode):
             d = st.columns(3)
             d[0].number_input(f"New debt ({CCY}m)", key="ma_new_debt", step=50.0, format="%.0f",
                               help="Empty: the buyer's spare cash is used first and the rest is new debt.")
@@ -1027,7 +1053,7 @@ with tab_ma:
                                 ("intangibles share", inp["intangibles_pct"]),
                                 ("minimum cash", inp["min_cash_pct"])] if _missing(v)]
         if gaps:
-            st.info("Not enough data to run the merger model, so the results are N/A. Missing or empty: "
+            ma_head.info("Not enough data to run the merger model, so the results are N/A. Missing or empty: "
                     + ", ".join(gaps) + ". Enter the value (rates can be typed in the boxes above) or choose "
                     "another company.")
         else:
@@ -1037,7 +1063,7 @@ with tab_ma:
             sym_cur = lambda x: cur(x).replace("$", "\\$")      # a bare "$" would start a formula
             sgn = lambda x: "N/A" if _missing(x) else f"{x:+.1%}"
 
-            m = st.columns(2)
+            m = ma_head.columns(2)
             m[0].metric(f"{merger.LABEL_INCL}, Year 1", sgn(y1["accretion_gaap_pct"]),
                         f"{sym_cur(y1['eps_gaap'])} vs {sym_cur(y1['standalone_eps'])} standalone",
                         delta_color="off", delta_arrow="off",
@@ -1046,7 +1072,7 @@ with tab_ma:
             m[1].metric(f"{merger.LABEL_EXCL}, Year 1", sgn(y1["accretion_cash_pct"]),
                         f"{sym_cur(y1['eps_cash'])} vs {sym_cur(y1['standalone_eps'])} standalone",
                         delta_color="off", delta_arrow="off", help="Change in the buyer's EPS, before that amortization.")
-            m = st.columns(3)
+            m = ma_head.columns(3)
             if y1["breakeven_run_rate"] <= 0:       # already accretive without any synergies
                 m[0].metric("Breakeven synergies", "None needed", f"{bn(-y1['breakeven_run_rate'])} of cushion",
                             delta_color="off", delta_arrow="off",
@@ -1065,7 +1091,7 @@ with tab_ma:
                         "buyer / target", delta_color="off", delta_arrow="off",
                         help=f"{r['new_shares'] / 1e6:,.1f}m new buyer shares are issued.")
             for w in r["warnings"]:
-                st.warning(w)
+                ma_head.warning(w)
 
             # --- both EPS definitions side by side ------------------------------------------
             st.subheader("EPS with and without the deal's amortization")
@@ -1073,10 +1099,9 @@ with tab_ma:
                 [[cur(y["standalone_eps"]), cur(y["eps_gaap"]), sgn(y["accretion_gaap_pct"]), cur(y["eps_cash"]),
                   sgn(y["accretion_cash_pct"])] for y in (y1, y2)],
                 index=["Year 1", "Year 2"],
-                columns=pd.MultiIndex.from_tuples([("Buyer standalone", "EPS"), (merger.LABEL_INCL, "EPS"),
-                                                   (merger.LABEL_INCL, "vs standalone"), (merger.LABEL_EXCL, "EPS"),
-                                                   (merger.LABEL_EXCL, "vs standalone")]))
-            st.dataframe(eps_table, width="stretch")
+                columns=["Buyer standalone EPS", merger.LABEL_INCL, "vs standalone", merger.LABEL_EXCL,
+                         "vs standalone"])
+            ui.table(eps_table, label="EPS with and without the deal's amortization")
             st.caption(
                 f"**{merger.LABEL_INCL}** is after the amortization of the intangible assets acquired in the deal; "
                 f"**{merger.LABEL_EXCL}** leaves that amortization out. The gap between them comes entirely from it "
@@ -1102,7 +1127,7 @@ with tab_ma:
                         "Year 2 (incl. amort.)": sgn(z2["accretion_gaap_pct"]),
                         "Breakeven synergies": "None needed" if z1["breakeven_run_rate"] <= 0
                         else bn(z1["breakeven_run_rate"])})
-                st.dataframe(pd.DataFrame(cmp_rows).set_index("Earnings basis"), width="stretch")
+                ui.table(pd.DataFrame(cmp_rows).set_index("Earnings basis"), label="Model vs Dick's expectation")
                 st.caption(f"EPS change versus {acq['ticker']} standalone. 'incl. amort.' = {merger.LABEL_INCL}; "
                            f"'excl. amort.' = {merger.LABEL_EXCL}. Synergies are the model's illustrative phase-in "
                            "(50% in Year 1, 100% in Year 2) of the midpoint of Dick's $100-125 million.".replace("$", "\\$"))
@@ -1135,17 +1160,18 @@ with tab_ma:
             st.subheader(f"Sources and uses ({CCY})")
             u, so = r["sources_uses"]["uses"], r["sources_uses"]["sources"]
             c1, c2, c3 = st.columns(3)
-            c1.dataframe(pd.DataFrame({"Amount": [bn(v) for v in u.values()] + [bn(sum(u.values()))]},
+            ui.table(pd.DataFrame({"Amount": [bn(v) for v in u.values()] + [bn(sum(u.values()))]},
                                       index=["Purchase of target equity", "Transaction fees", "Refinance target debt",
-                                             "Total uses"]), width="stretch")
-            c2.dataframe(pd.DataFrame({"Amount": [bn(v) for v in so.values()] + [bn(sum(so.values()))]},
-                                      index=["New buyer shares", "Buyer's excess cash", "New debt", "Total sources"]),
-                         width="stretch")
+                                             "Total uses"]).rename_axis("Uses"), c1, total=["Total uses"], label="Uses")
+            ui.table(pd.DataFrame({"Amount": [bn(v) for v in so.values()] + [bn(sum(so.values()))]},
+                                      index=["New buyer shares", "Buyer's excess cash", "New debt", "Total sources"])
+                     .rename_axis("Sources"), c2, total=["Total sources"], label="Sources")
             ppa = r["ppa"]
-            c3.dataframe(pd.DataFrame({"Amount": [bn(ppa["excess_over_book"]), bn(ppa["intangibles"]),
+            ui.table(pd.DataFrame({"Amount": [bn(ppa["excess_over_book"]), bn(ppa["intangibles"]),
                                                   bn(ppa["goodwill"]), bn(ppa["annual_amortisation"])]},
                                       index=["Price above book value", "Amortisable intangibles", "Goodwill (not amortised)",
-                                             "Amortisation per year"]), width="stretch")
+                                             "Amortisation per year"]).rename_axis("Purchase price allocation"), c3,
+                     label="Purchase price allocation")
             st.caption(f"Offer {cur(r['offer_price'])} per share ({pct(r['premium'])} premium), equity {bn(r['equity_value'])}, "
                        f"offer P/E {mult(r['offer_pe'])}. The purchase price allocation is simplified: the price above "
                        "the target's book value is split into intangibles (amortised) and goodwill (not amortised).")
@@ -1182,7 +1208,7 @@ with tab_ma:
             cr = r["credit"]
             st.caption(f"Pro forma credit (Year 1): debt {bn(cr['debt'])}, debt / EBITDA {mult(cr['debt_to_ebitda'])}, "
                        f"EBITDA / interest {mult(cr['ebitda_to_interest'])}.")
-            st.download_button("Download M&A Excel (live formulas)", type="primary",
+            st.download_button("Download M&A Excel (live formulas)", type="primary", icon=":material/download:",
                                data=export.build_merger_workbook(acq, tgt, inp, r, be_premium, CCY),
                                file_name=f"{acq['ticker']}_{tgt['ticker']}_merger.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -1241,7 +1267,10 @@ with tab_sc:
         shown.loc[labels[k]] = [("" if c == "weighted" and _missing(sc_results.loc[k, c]) and k not in
                                  ("gordon_value", "exit_value", "gordon_upside", "exit_upside")
                                  else f(sc_results.loc[k, c])) for c in list(config.SCENARIOS) + ["weighted"]]
-    st.dataframe(shown, width="stretch", height=rows_height(shown))
+    ui.table(shown, label="Scenario results",
+             highlight=[labels["gordon_value"], labels["exit_value"]],
+             sections={labels["revenue_y5"]: "Operations", labels["gordon_ev"]: "Gordon growth",
+                       labels["exit_ev"]: "Exit multiple"})
     st.caption("Probability-weighted value = Bear x weight + Base x weight + Bull x weight, for each DCF method.")
     if HAS_DCF:
         st.plotly_chart(charts.scenario_chart(sc_results, price, f"{TARGET} scenarios: value per share", CCY),
@@ -1262,9 +1291,11 @@ def show_multiples(df: pd.DataFrame) -> pd.DataFrame:
 with tab_comps:
     st.subheader("Trading multiples (TTM)")
     shown_table = mtable.rename(index={TARGET: f"{TARGET} (target)"})
-    st.dataframe(show_multiples(shown_table), width="stretch")
+    ui.table(show_multiples(shown_table), highlight=[f"{TARGET} (target)"], label="Trading multiples")
     st.subheader("Peer statistics (target excluded)")
-    st.dataframe(show_multiples(pstats.drop(index="count")), width="stretch")
+    ui.table(show_multiples(pstats.drop(index="count")).rename(index={
+        "mean": "Mean", "median": "Median", "min": "Minimum", "p25": "25th percentile", "p75": "75th percentile",
+        "max": "Maximum"}), highlight=["Median"], label="Peer statistics")
     st.caption("Valid peers: " + ", ".join(f"{comps.LABELS[k]} {int(v)}" for k, v in pstats.loc["count"].items()))
     for key, note in comps.MULTIPLE_NOTES.items():
         st.info(f"**{comps.LABELS[key]}**: {note}")
@@ -1272,7 +1303,7 @@ with tab_comps:
         st.caption("Excluded values: none - all multiples were usable.")
     else:
         st.write("Excluded values")
-        st.dataframe(exclusions, width="stretch", hide_index=True)
+        ui.table(exclusions, index=False, text=list(exclusions.columns), label="Excluded values")
 
     st.subheader("Implied value per share")
     ffc = comps.football_field_rows(companies, TARGET, PEERS)
@@ -1284,7 +1315,7 @@ with tab_comps:
                                                   for _, r in ffc.iterrows()],
         "Upside at median": ffc["upside_median"].map(pct).values,
     }, index=ffc["multiple"].values)
-    st.dataframe(view, width="stretch")
+    ui.table(view, text=["Method"], label="Implied value per share by multiple")
 
     bridge = comps.bridge_table(companies, TARGET, PEERS)
     choice = st.selectbox("Bridge for", [comps.LABELS[k] for k in comps.MULTIPLES], index=1)
@@ -1292,7 +1323,8 @@ with tab_comps:
     for step in b.index:
         f = mult if "multiple" in step else pct if "Upside" in step else cur if "per share" in step else money
         b.loc[step] = bridge[choice].loc[step].map(f).values
-    st.dataframe(b, width="stretch")
+    ui.table(b, total=[s for s in b.index if s.startswith("= ") and "per share" not in s],
+             highlight=[s for s in b.index if "per share" in s], label=f"{choice} bridge to value per share")
 
 
 # ---------------------------------------------------------------------------
@@ -1323,9 +1355,12 @@ with tab_prec:
                                 "status": "Status", "tier": "Tier", "deal_type": "Type",
                                 "enterprise_value": "EV (m)", "currency": "Ccy", "ev_ebitda": "EV / LTM EBITDA",
                                 "premium_pct": "Premium (info only)", "source_url": "Source"})
-    st.dataframe(view[["In calculation", "Announced", "Target", "Acquirer", "Status", "Tier", "Type", "EV (m)", "Ccy",
-                       "EV / LTM EBITDA", "Premium (info only)", "Source"]], width="stretch", hide_index=True,
-                 column_config={"Source": st.column_config.LinkColumn("Source", display_text="SEC filing")})
+    view.index = view["Target"]
+    ui.table(view[["Target", "Acquirer", "EV (m)", "Ccy", "EV / LTM EBITDA", "In calculation", "Announced", "Status",
+                   "Tier", "Type", "Premium (info only)", "Source"]], index=False, links=["Source"],
+             wrap=["Acquirer"],
+             text=["Target", "Announced", "Status", "Tier", "Type", "Ccy", "In calculation"],
+             muted=list(view.loc[view["In calculation"] == "No", "Target"]), label="Precedent transactions")
     st.caption("Premiums are for information only and are not used: they are measured against different reference "
                "prices (a single close, 10- to 30-day averages, or a price months before the announcement).")
     with st.expander("Sources and notes for every figure"):
@@ -1347,9 +1382,9 @@ with tab_prec:
                        f"reference, not a market benchmark.")
         st.subheader(f"Implied value per share ({CCY})")
         st_ = pv["stats"]
-        st.dataframe(pd.DataFrame({"EV / LTM EBITDA": [mult(st_[k]) for k in ["min", "p25", "median", "mean", "p75", "max"]]},
+        ui.table(pd.DataFrame({"EV / LTM EBITDA": [mult(st_[k]) for k in ["min", "p25", "median", "mean", "p75", "max"]]},
                                   index=["Min", "25th percentile", "Median", "Mean", "75th percentile", "Max"]).T,
-                     width="stretch")
+                 label="Precedent multiples")
         b = pv["bridge"]
         rows = {"Target metric (TTM EBITDA)": [money(b["metric"])] * 3,
                 "x Precedent multiple": [mult(x) for x in b["multiples"]],
@@ -1359,7 +1394,9 @@ with tab_prec:
                 "/ Shares outstanding": [money(b["shares"])] * 3,
                 "= Implied value per share": [cur(x) for x in b["per_share"]],
                 "Upside vs current price": [pct(x / price - 1) for x in b["per_share"]]}
-        st.dataframe(pd.DataFrame(rows, index=["Low", "Median", "High"]).T, width="stretch")
+        ui.table(pd.DataFrame(rows, index=["Low", "Median", "High"]).T, label="Precedents bridge to value per share",
+                 total=["= Implied enterprise value", "= Implied equity value"],
+                 highlight=["= Implied value per share"])
         st.caption(f"Range: {pv['method'].replace('peers', 'deals')}, the same rule as the comps.")
 
     if TARGET in config.PRECEDENT_SELECTED_FOR and uploaded is None and not prec_error:   # describes the built-in deals
@@ -1392,6 +1429,22 @@ with tab_prec:
 # Data & quality
 # ---------------------------------------------------------------------------
 
+FIELD_NAMES = {"price": "Share price", "market_cap": "Market cap", "total_debt": "Total debt (incl. leases)",
+               "cash": "Cash", "revenue_ttm": "Revenue (TTM)", "ebitda_ttm": "EBITDA (TTM)",
+               "net_income_ttm": "Net income (TTM)", "shares_outstanding": "Shares outstanding",
+               "book_value_per_share": "Book value per share", "low_52w": "52-week low", "high_52w": "52-week high",
+               "lease_liabilities": "Lease liabilities", "debt_for_ev": "Debt used in EV (excl. leases)",
+               "net_debt": "Net debt", "enterprise_value": "Enterprise value", "total_equity": "Total equity",
+               "revenue": "Revenue", "ebitda": "EBITDA", "ebit": "EBIT", "net_income": "Net income",
+               "pretax_income": "Pre-tax income", "tax_provision": "Tax provision",
+               "interest_expense": "Interest expense", "d_and_a": "D&A", "capex": "Capex",
+               "change_in_wc": "Change in working capital", "annual_statements": "Annual statements"}
+
+
+def field_name(f: str) -> str:
+    return FIELD_NAMES.get(f, str(f).replace("_", " ").capitalize())
+
+
 with tab_data:
     st.subheader("Snapshot")
     snap = dl.snapshot_table(companies)
@@ -1400,7 +1453,7 @@ with tab_data:
     for field in snap.index:
         for t in snap.columns:
             shown.loc[field, t] = f"{dl.fmt_number(snap.loc[field, t], field)} [{src.loc[field, t][0]}]"
-    st.dataframe(shown, width="stretch", height=rows_height(shown))
+    ui.table(shown.rename(index=field_name), label="Data snapshot")
     ccys = ", ".join(f"{t} {c['meta'].get('currency') or 'N/A'}" for t, c in companies.items())
     st.caption("Source in brackets: a = Yahoo Finance, m = manual override, d = derived. Each company in its "
                f"own trading currency ({ccys}), bn / m; TTM = sum of the last 4 quarters. Leases are excluded "
@@ -1411,14 +1464,25 @@ with tab_data:
     only_issues = st.toggle("Show issues only", value=True)
     if only_issues:
         q = q[q["status"] != "OK"]
-    st.dataframe(q[["ticker", "field", "source", "status", "comment"]], width="stretch", hide_index=True)
+    if q.empty:
+        st.caption("No issues found.")
+    else:
+        q = q[["ticker", "field", "source", "status", "comment"]].assign(field=q["field"].map(field_name))
+        q.columns = [c.capitalize() for c in q.columns]
+        ui.table(q, index=False, text=list(q.columns), wrap=["Comment"], label="Data quality report")
 
     st.subheader("Manual overrides")
-    st.dataframe(dl.load_overrides(), width="stretch", hide_index=True)
+    ov = dl.load_overrides()
+    if ov.empty:
+        st.caption("None.")
+    else:
+        ov = ov.assign(field=ov["field"].map(field_name), value=ov["value"].map(money)).fillna("")
+        ov.columns = [c.replace("_", " ").capitalize().replace("Ttm", "TTM") for c in ov.columns]
+        ui.table(ov, index=False, text=[c for c in ov.columns if c != "Value"], wrap=["Note"], label="Manual overrides")
     st.caption("Edit data/manual_overrides.csv to change these. Overrides of TTM values are flagged "
                "in the report above once their TTM window is out of date.")
 
     st.subheader(f"{TARGET} annual history")
     hist = companies[TARGET]["history"].sort_index().copy()
     hist.index = hist.index.strftime("FY end %Y-%m")
-    st.dataframe(hist.T.apply(lambda col: col.map(money)), width="stretch", height=rows_height(hist.T))
+    ui.table(hist.T.apply(lambda col: col.map(money)).rename(index=field_name), label=f"{TARGET} annual history")

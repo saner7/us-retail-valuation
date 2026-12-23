@@ -10,26 +10,24 @@ import plotly.graph_objects as go
 
 import config
 
-# Colors (diverging pair + neutral midpoint, chart ink)
+# Colors (diverging pair + neutral midpoint, chart ink). Red and blue only ever mean
+# below / above the reference value; the interface accent is green (.streamlit/config.toml).
 BELOW = "#e34948"      # value below current price
-NEUTRAL = "#f0efec"    # value close to current price
+NEUTRAL = "#eff1f0"    # value close to current price
 ABOVE = "#2a78d6"      # value above current price
-INK = "#0b0b0b"
-INK_SECONDARY = "#52514e"
-MUTED = "#898781"
-GRID = "#e6e5e0"
-SURFACE = "#fcfcfb"
+CELL_BELOW, CELL_ABOVE = "#ee8481", "#76abe9"      # lighter ends for heatmap cells: the number inside stays readable
+INK = "#17211e"
+INK_SECONDARY = "#4a5753"
+MUTED = "#5c6965"
+GRID = "#e6ebe9"
+SURFACE = "#ffffff"
 
-# Football field: one categorical hue per group, in the palette's fixed order
-# (palette slots; dict order = legend order, same as the rows top-down)
-# Neighbouring rows must stay distinguishable: in row order Market, Comps,
-# Precedents, LBO, DCF this assignment passes the palette validator (CVD and
-# normal vision); yellow next to orange did not, nor magenta next to orange.
-# Every bar carries direct value labels because yellow and aqua are below 3:1
-# contrast on the surface.
-GROUP_COLORS = {"Market": "#eda100", "Trading comps": "#2a78d6", "Precedent transactions": "#1baf7a",
-                "LBO": "#6250d6", "DCF": "#eb6834"}
-FONT = {"family": "Inter, Helvetica, Arial, sans-serif", "color": INK}
+# Football field: the rows are named on the axis, so color does not repeat the method.
+# Gray = where the share has traded (a reference); green = a valuation method.
+MARKET_BAR, METHOD_BAR = "#8b9793", "#3d8f7a"
+GROUP_COLORS = {"Market": MARKET_BAR, "Trading comps": METHOD_BAR, "Precedent transactions": METHOD_BAR,
+                "LBO": METHOD_BAR, "DCF": METHOD_BAR}
+FONT = {"family": "IBM Plex Sans, Helvetica, Arial, sans-serif", "color": INK}
 
 
 def sensitivity_heatmap(table, current_price: float, title: str, x_is_multiple: bool = False,
@@ -48,11 +46,10 @@ def sensitivity_heatmap(table, current_price: float, title: str, x_is_multiple: 
 
     fig = go.Figure(go.Heatmap(
         z=z, x=x_labels, y=y_labels,
-        colorscale=[[0, BELOW], [0.5, NEUTRAL], [1, ABOVE]],
+        colorscale=[[0, CELL_BELOW], [0.5, NEUTRAL], [1, CELL_ABOVE]], showscale=False,
         zmid=current_price,
         texttemplate=f"{sym}%{{z:,.0f}}", textfont={"color": INK, "size": 12},
         xgap=2, ygap=2,   # thin surface-colored gap between cells
-        colorbar={"title": {"text": "Value / share", "side": "right"}, "tickprefix": sym},
         hovertemplate=(f"WACC %{{y}}<br>{table.columns.name} %{{x}}"
                        f"<br>Value per share {sym}%{{z:,.2f}}<extra></extra>"),
     ))
@@ -67,12 +64,12 @@ def sensitivity_heatmap(table, current_price: float, title: str, x_is_multiple: 
 
     fig.update_layout(
         title={"text": f"{title}<br><sup>Current price {sym}{current_price:,.2f} "
-                       f"(gray). Base case outlined.</sup>", "x": 0},
+                       f"(gray). Red: below, blue: above. Base case outlined.</sup>", "x": 0},
         # type=category: otherwise Plotly reads labels such as "7.5%" as numbers and misplaces the cells
         xaxis={"title": table.columns.name, "side": "bottom", "tickfont": {"color": MUTED}, "type": "category"},
         yaxis={"title": "WACC", "autorange": "reversed", "tickfont": {"color": MUTED}, "type": "category"},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE,
-        font={"family": "Inter, Helvetica, Arial, sans-serif", "color": INK},
+        font=FONT,
         margin={"l": 70, "r": 20, "t": 80, "b": 60}, height=480,
     )
     return fig
@@ -88,9 +85,8 @@ def irr_heatmap(table: pd.DataFrame, target_irr: float, title: str, highlight=No
     y_labels = [label(r) for r in table.index]
     fig = go.Figure(go.Heatmap(
         z=table.values.astype(float), x=x_labels, y=y_labels,
-        colorscale=[[0, BELOW], [0.5, NEUTRAL], [1, ABOVE]], zmid=target_irr,
+        colorscale=[[0, CELL_BELOW], [0.5, NEUTRAL], [1, CELL_ABOVE]], showscale=False, zmid=target_irr,
         texttemplate="%{z:.1%}", textfont={"color": INK, "size": 12}, xgap=2, ygap=2,
-        colorbar={"title": {"text": "IRR", "side": "right"}, "tickformat": ".0%"},
         hovertemplate=(f"{table.index.name} %{{y}}<br>{table.columns.name} %{{x}}"
                        "<br>IRR %{z:.1%}<extra></extra>"),
     ))
@@ -101,7 +97,7 @@ def irr_heatmap(table: pd.DataFrame, target_irr: float, title: str, highlight=No
         fig.add_shape(type="rect", x0=i - 0.5, x1=i + 0.5, y0=j - 0.5, y1=j + 0.5,
                       line={"color": INK, "width": 2})
     fig.update_layout(
-        title={"text": f"{title}<br><sup>Target IRR {target_irr:.0%} (gray). Your case outlined.</sup>", "x": 0},
+        title={"text": f"{title}<br><sup>Target IRR {target_irr:.0%} (gray). Red: below, blue: above. Your case outlined.</sup>", "x": 0},
         xaxis={"title": table.columns.name, "tickfont": {"color": MUTED}, "type": "category"},
         yaxis={"title": table.index.name, "autorange": "reversed", "tickfont": {"color": MUTED}, "type": "category"},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
@@ -110,7 +106,7 @@ def irr_heatmap(table: pd.DataFrame, target_irr: float, title: str, highlight=No
     return fig
 
 
-TOTAL_GRAY = "#898781"
+TOTAL_GRAY = "#8b9793"
 
 
 def eps_waterfall(bridge: pd.DataFrame, title: str, currency: str = "USD") -> go.Figure:
@@ -150,9 +146,9 @@ def accretion_heatmap(table: pd.DataFrame, title: str, highlight: tuple = None,
     bound = max(abs(z[~pd.isna(z)]).max(), 0.01) if (~pd.isna(z)).any() else 0.01
     fig = go.Figure(go.Heatmap(
         z=z, x=[col_fmt(c) for c in table.columns], y=[row_fmt(r) for r in table.index],
-        colorscale=[[0, BELOW], [0.5, NEUTRAL], [1, ABOVE]], zmid=0, zmin=-bound, zmax=bound,
-        texttemplate="%{z:+.1%}", textfont={"color": INK, "size": 12 if table.shape[1] <= 5 else 10},
-        xgap=2, ygap=2, colorbar={"title": {"text": "EPS vs standalone", "side": "right"}, "tickformat": "+.0%"},
+        colorscale=[[0, CELL_BELOW], [0.5, NEUTRAL], [1, CELL_ABOVE]], showscale=False, zmid=0, zmin=-bound, zmax=bound,
+        texttemplate="%{z:+.1%}", textfont={"color": INK, "size": 12},
+        xgap=2, ygap=2,
         hovertemplate=(f"{table.index.name} %{{y}}<br>{table.columns.name} %{{x}}"
                        "<br>Year 1 EPS %{z:+.1%}<extra></extra>")))
     if highlight is not None:
@@ -183,9 +179,9 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
         if part.empty:
             continue
         fig.add_trace(go.Bar(
-            name=group, orientation="h", y=part["label"], base=part["low"],
+            name=group, orientation="h", y=part["label"], base=part["low"], showlegend=False,
             x=part["high"] - part["low"], marker={"color": color, "line": {"width": 0}},
-            width=0.55, customdata=part[["low", "mid", "high", "basis"]].values,
+            width=0.46, customdata=part[["low", "mid", "high", "basis"]].values,
             hovertemplate=(f"<b>%{{y}}</b><br>Low {sym}%{{customdata[0]:,.2f}}"
                            f"<br>Mid {sym}%{{customdata[1]:,.2f}}<br>High {sym}%{{customdata[2]:,.2f}}"
                            "<br>%{customdata[3]}<extra></extra>"),
@@ -193,7 +189,7 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
     mids = rows.dropna(subset=["mid"])
     fig.add_trace(go.Scatter(
         name="Median / base case", x=mids["mid"], y=mids["label"], mode="markers",
-        marker={"symbol": "line-ns", "size": 22, "line": {"width": 3, "color": INK}},
+        marker={"symbol": "line-ns", "size": 20, "line": {"width": 3, "color": INK}},
         hovertemplate=f"<b>%{{y}}</b><br>Mid {sym}%{{x:,.2f}}<extra></extra>",
     ))
     # Bear / Bull scenario values on the DCF bars (the bar range itself is unchanged)
