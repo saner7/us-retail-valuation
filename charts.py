@@ -55,6 +55,16 @@ def sensitivity_heatmap(table, current_price: float, title: str, x_is_multiple: 
                        f"<br>Value per share {sym}%{{z:,.2f}}<extra></extra>"),
     ))
 
+    # No value per share (negative equity, or growth above WACC): say so instead of an empty cell
+    if pd.isna(z).any() and len(set(x_labels)) == len(x_labels):       # equal labels = no exit multiple at all
+        for j, row in enumerate(z):
+            for i, x in enumerate(row):
+                if x != x:
+                    fig.add_annotation(x=i, y=j, text="N/A", showarrow=False, font={"size": 12, "color": MUTED})
+        for axis, names in (("xaxis", x_labels), ("yaxis", y_labels)):        # keep every label without a value too
+            fig.update_layout({axis: {"categoryorder": "array", "categoryarray": names, "showgrid": False,
+                                      "tickvals": names}})
+
     # Outline the base case so it is easy to find
     if base_x is not None and base_wacc is not None:
         cols, rows = list(table.columns), list(table.index)
@@ -171,8 +181,13 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
     and a dashed line at the current share price.
 
     `rows` is summary.football_field_data(): label, group, low, mid, high, basis.
-    Rows with a missing low or high are left out (shown as N/A in the tables)."""
-    rows = rows.dropna(subset=["low", "high"]).iloc[::-1]   # Plotly draws bottom-up: first row at the top
+    Rows with a missing low or high are left out (shown as N/A in the tables), except rows
+    that are not meaningful (negative equity value): they keep their place, named N/A on the axis."""
+    unusable = rows["not_meaningful"].notna() if "not_meaningful" in rows else pd.Series(False, index=rows.index)
+    rows = rows[unusable | rows[["low", "high"]].notna().all(axis=1)].iloc[::-1]   # bottom-up: first row at the top
+    labels = list(rows["label"])
+    empty = rows[unusable.reindex(rows.index)]
+    rows = rows.drop(index=empty.index)
     sym = config.currency_symbol(currency)
     fig = go.Figure()
     for group, color in GROUP_COLORS.items():
@@ -216,7 +231,7 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
                        text=f"Current price {sym}{current_price:,.2f}", showarrow=False,
                        font={"size": 12, "color": INK})
 
-    plot_height = 40 + 52 * len(rows)
+    plot_height = 40 + 52 * len(labels)
     # The axis must show every bar, marker and end label, and the current price line
     points = [rows["low"], rows["high"], rows["mid"]] + [rows[c] for c in ("bear", "bull") if c in rows]
     values = [float(x) for s in points for x in s.dropna()]
@@ -230,7 +245,10 @@ def football_field(rows, current_price: float, title: str, currency: str = "USD"
         xaxis={"title": f"Value per share ({currency})", "tickprefix": sym, "range": [max(lo - pad, 0), hi + pad],
                "gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}},
         yaxis={"tickfont": {"color": INK}, "automargin": True,
-               "categoryorder": "array", "categoryarray": list(rows["label"])},
+               "categoryorder": "array", "categoryarray": labels}
+        | ({"range": [-0.5, len(labels) - 0.5], "tickvals": labels,
+            "ticktext": [t + ("<br>N/A: not meaningful" if t in set(empty["label"]) else "") for t in labels]}
+           if len(empty) else {}),
         # Legend a fixed distance below the plot, whatever the number of rows
         legend={"orientation": "h", "yanchor": "top", "y": -70 / plot_height, "x": 0},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
@@ -261,6 +279,11 @@ def scenario_chart(table, current_price: float, title: str, currency: str = "USD
             textfont={"color": INK_SECONDARY, "size": 12},
             hovertemplate=f"<b>%{{y}}</b><br>{method} {sym}%{{x:,.2f}}<extra></extra>",
         ))
+    # A value that is not available has no dot: name it under the row's label
+    ticks = []
+    for col, label in rows:
+        gone = [m for m, key in zip(METHOD_COLORS, ["gordon_value", "exit_value"]) if pd.isna(table.loc[key, col])]
+        ticks.append(label + (f"<br>{', '.join(gone)}: N/A" if gone else ""))
     fig.add_vline(x=current_price, line={"color": INK, "width": 2, "dash": "dash"})
     fig.add_annotation(x=current_price, y=1.0, yref="paper", yanchor="bottom",
                        text=f"Current price {sym}{current_price:,.2f}", showarrow=False,
@@ -271,6 +294,7 @@ def scenario_chart(table, current_price: float, title: str, currency: str = "USD
                "zeroline": False, "tickfont": {"color": MUTED}},
         # Extra room above the top row so its value labels are not clipped
         yaxis={"categoryorder": "array", "categoryarray": labels, "tickfont": {"color": INK}, "automargin": True,
+               "tickvals": [label for _, label in rows], "ticktext": ticks,
                "range": [-0.5, len(labels) - 0.2]},
         legend={"orientation": "h", "yanchor": "top", "y": -0.25, "x": 0},
         plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,

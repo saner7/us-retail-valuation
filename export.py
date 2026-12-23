@@ -92,6 +92,11 @@ def _put(ws, row, col, value, fmt=None, font=FONT, fill=None, bold=False):
     return cell
 
 
+def _na(x):
+    """For results: "N/A" instead of an empty cell when there is no (meaningful) value."""
+    return "N/A" if x is None or pd.isna(x) else x
+
+
 def _header(ws, row, labels, start_col=1):
     for i, label in enumerate(labels):
         c = _put(ws, row, start_col + i, label, bold=True, fill=HEADER_FILL)
@@ -320,25 +325,31 @@ def _dcf_sheet(wb, model: dict, target: str, ccy: str, switch: int = 2):
             "net_debt": ("=$B$8", FMT_MONEY),
             "equity": (f"={c}{v['ev']}-{c}{v['net_debt']}", FMT_MONEY),
             "shares": ("=$B$9", FMT_MONEY),
-            "per_share": (f"={c}{v['equity']}/{c}{v['shares']}", price_format(ccy)),
+            # a share cannot be worth less than zero: "N/A" (not meaningful) when the equity value is not positive
+            "per_share": (f'=IF({c}{v["equity"]}>0,{c}{v["equity"]}/{c}{v["shares"]},"N/A")', price_format(ccy)),
             "price": ("=$B$10", price_format(ccy)),
-            "upside": (f"={c}{v['per_share']}/{c}{v['price']}-1", FMT_PCT),
-            "tv_share": (f"={c}{v['pv_tv']}/{c}{v['ev']}", FMT_PCT),
+            "upside": (f'=IF({c}{v["equity"]}>0,{c}{v["per_share"]}/{c}{v["price"]}-1,"N/A")', FMT_PCT),
+            "tv_share": (f'=IF({c}{v["ev"]}>0,{c}{v["pv_tv"]}/{c}{v["ev"]},"N/A")', FMT_PCT),
         })
-    gordon["cross"] = (f"=B{v['tv']}/{ebitda_n}", FMT_MULT)                       # implied exit multiple
-    exit_["cross"] = (f"=(C{v['tv']}*$B$12-{fcff_n})/(C{v['tv']}+{fcff_n})", FMT_PCT)  # implied growth
+    # implied exit multiple / implied growth
+    gordon["cross"] = (f'=IF(AND(B{v["tv"]}>0,{ebitda_n}>0),B{v["tv"]}/{ebitda_n},"N/A")', FMT_MULT)
+    exit_["cross"] = (f'=IF(AND(C{v["tv"]}>0,{fcff_n}>0),(C{v["tv"]}*$B$12-{fcff_n})/(C{v["tv"]}+{fcff_n}),"N/A")', FMT_PCT)
     for c, d in (("B", gordon), ("C", exit_)):
         ci = 2 if c == "B" else 3
         for name, (formula, fmt) in d.items():
             cell = _put(ws, v[name], ci, formula, fmt, bold=name in ("ev", "equity", "per_share"))
             if name in ("ev", "per_share"):
                 cell.border = TOTAL_BORDER
+    _put(ws, v["cross"] + 1, 1,
+         f'=IF(COUNTIF(B{v["equity"]}:C{v["equity"]},"<=0")>0,"N/A = not meaningful: the equity value is negative, '
+         'because net debt is larger than the enterprise value or the projected cash flows are negative.","")', font=NOTE)
     _put(ws, v["cross"] + 2, 1,
          "Gordon terminal value is discounted at N - 0.5 with the mid-year convention (it is a stream of "
          "cash flows); the exit multiple terminal value at N (a sale price at the end of year N).", font=NOTE)
     _put(ws, v["cross"] + 3, 1,
          f"Warning sign: terminal value above {config.TERMINAL_VALUE_WARNING:.0%} of enterprise value means "
-         "the result depends heavily on long-term assumptions.", font=NOTE)
+         "the result depends heavily on long-term assumptions. An implied growth rate above "
+         f"{config.IMPLIED_GROWTH_WARNING:.1%} means the exit multiple is optimistic.", font=NOTE)
     _widths(ws, {"A": 44, "B": 15, "C": 15, "D": 13, "E": 13, "F": 13, "G": 13})
     ws.freeze_panes = "B5"
     return ws, v, p, arow
@@ -655,9 +666,10 @@ def _scenarios_sheet(wb, runs: dict, sc_defaults: dict, weights: dict, target: s
             "tv_x": (f"={ebitda_n}*{ex}", FMT_MONEY),
             "pv_tv_g": (f"=B{r['tv_g']}/(1+{D}$B$12)^{D}{L}$33", FMT_MONEY),
             "pv_tv_x": (f"=B{r['tv_x']}/(1+{D}$B$12)^{D}{L}$15", FMT_MONEY),
-            "value_g": (f"=(B{r['sum_pv']}+B{r['pv_tv_g']}-{D}$B$8)/{D}$B$9", price_format(ccy)),
-            "value_x": (f"=(B{r['sum_pv']}+B{r['pv_tv_x']}-{D}$B$8)/{D}$B$9", price_format(ccy)),
         }
+        for value, pv in (("value_g", "pv_tv_g"), ("value_x", "pv_tv_x")):     # "N/A" if the equity value is not positive
+            equity = f"(B{r['sum_pv']}+B{r[pv]}-{D}$B$8)"
+            singles[value] = (f'=IF({equity}>0,{equity}/{D}$B$9,"N/A")', price_format(ccy))
         for name, (formula, fmt) in singles.items():
             _put(ws, r[name], 2, formula, fmt, bold=name.startswith("value"))
         out[sc] = r
@@ -679,20 +691,23 @@ def _scenarios_sheet(wb, runs: dict, sc_defaults: dict, weights: dict, target: s
             if key in ("value_g", "value_x"):
                 f = f"=B{r[key]}"
             elif key == "up_g":
-                f = f"=B{r['value_g']}/{D}$B$10-1"
+                f = f'=IF(ISTEXT(B{r["value_g"]}),"N/A",B{r["value_g"]}/{D}$B$10-1)'
             elif key == "up_x":
-                f = f"=B{r['value_x']}/{D}$B$10-1"
+                f = f'=IF(ISTEXT(B{r["value_x"]}),"N/A",B{r["value_x"]}/{D}$B$10-1)'
             else:
                 f = f"={L}{r[key]}"
             _put(ws, i, ord(scol) - 64, f, fmt, bold=key.startswith("value"))
         if key in ("value_g", "value_x"):
-            # Weights must add up to 100%, otherwise #N/A (never rescaled)
-            _put(ws, i, 5, f"=IF(ABS($B${SC_WEIGHT_SUM}-1)>0.000001,NA(),SUMPRODUCT($B${SC_WEIGHT}:$D${SC_WEIGHT},B{i}:D{i}))",
+            # Weights must add up to 100%, otherwise #N/A (never rescaled); "N/A" if a scenario has no value
+            _put(ws, i, 5, f'=IF(ABS($B${SC_WEIGHT_SUM}-1)>0.000001,NA(),IF(OR(ISTEXT(B{i}),ISTEXT(C{i}),ISTEXT(D{i})),"N/A",'
+                           f'SUMPRODUCT($B${SC_WEIGHT}:$D${SC_WEIGHT},B{i}:D{i})))',
                  fmt, bold=True)
         elif key in ("up_g", "up_x"):
-            _put(ws, i, 5, f"=E{i - 1}/{D}$B$10-1", fmt)
+            _put(ws, i, 5, f'=IF(ISTEXT(E{i - 1}),"N/A",E{i - 1}/{D}$B$10-1)', fmt)
     _put(ws, top + len(res) + 2, 1, "Probability-weighted value = sum of each scenario's value x its weight; "
                                     "#N/A until the weights add up to 100%.", font=NOTE)
+    _put(ws, top + len(res) + 3, 1, "N/A = not meaningful: the scenario's equity value is zero or negative, so it has no "
+                                    "value per share (and there is no probability-weighted value).", font=NOTE)
     _widths(ws, {"A": 40, "B": 14, "C": 14, "D": 14, "E": 16, "F": 13, "G": 13})
     ws.column_dimensions["E"].width = 16
     return ws
@@ -723,7 +738,9 @@ def _summary_sheet(wb, data, model, ff, reverse, results, target, peers, ccy, sc
     for i, (_, r) in enumerate(ff.iterrows(), start=10):
         _put(ws, i, 1, r["label"])
         for j, k in enumerate(["low", "mid", "high", "bear", "bull"], start=2):
-            _put(ws, i, j, r.get(k), price_format(ccy))
+            # rows that are not meaningful, and Bear / Bull on the DCF rows
+            na = pd.notna(r.get("not_meaningful")) if j <= 4 else r["key"].startswith("dcf_")
+            _put(ws, i, j, _na(r.get(k)) if na else r.get(k), price_format(ccy))
         _put(ws, i, 7, r["basis"], font=NOTE)
     row = 10 + len(ff) + 1
     pb_note = ("P/B is included because the target is a financial company." if summary.is_financial(data, target)
@@ -737,8 +754,8 @@ def _summary_sheet(wb, data, model, ff, reverse, results, target, peers, ccy, sc
                                            ("Terminal value share of EV", "tv_share_of_ev", FMT_PCT)],
                                           start=row + 1):
         _put(ws, i, 1, label)
-        _put(ws, i, 2, results["gordon"][key], fmt)
-        _put(ws, i, 3, results["exit"][key], fmt)
+        _put(ws, i, 2, _na(results["gordon"][key]), fmt)
+        _put(ws, i, 3, _na(results["exit"][key]), fmt)
 
     row += 5
     _header(ws, row, ["Reverse DCF: what today's price implies", "Value", "Model"])
@@ -760,7 +777,7 @@ def _summary_sheet(wb, data, model, ff, reverse, results, target, peers, ccy, sc
                                           ("Value per share: exit multiple", "exit_value")], start=row + 1):
             _put(ws, i, 1, label)
             for j, c in enumerate(list(config.SCENARIOS) + ["weighted"], start=2):
-                _put(ws, i, j, sc_table.loc[key, c], price_format(ccy))
+                _put(ws, i, j, _na(sc_table.loc[key, c]), price_format(ccy))
         row += 4
     for i, w in enumerate(results["warnings"], start=row):
         _put(ws, i, 1, "Warning: " + w, font=NOTE)
@@ -783,8 +800,11 @@ def _sensitivity_sheet(wb, tables, price, ccy):
         for i, w in enumerate(t.index):
             _put(ws, row + 1 + i, 1, w, FMT_PCT, bold=True)
             for j in range(len(t.columns)):        # by position: labels can all be NaN (no exit multiple)
-                _put(ws, row + 1 + i, 2 + j, t.iat[i, j], price_format(ccy))
+                _put(ws, row + 1 + i, 2 + j, _na(t.iat[i, j]), price_format(ccy))
         row += len(t) + 3
+    if any(t.isna().any(axis=None) for t in tables.values()):
+        _put(ws, row, 1, "N/A: no meaningful value per share (equity value zero or negative, a missing input, or terminal "
+                         "growth not below the WACC).", font=NOTE)
     _widths(ws, {"A": 12})
 
 

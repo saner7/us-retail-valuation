@@ -60,12 +60,34 @@ def test_one_failing_company_is_left_out(monkeypatch, tmp_path):
     assert any("Left out of the peer group: BAD" in w["text"] for w in warnings)
 
 
-def test_no_saved_copy_message_names_the_saved_companies(monkeypatch, tmp_path):
+def test_failed_download_message_is_short_and_not_technical(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
-    monkeypatch.setattr(dl, "fetch_from_yahoo", lambda t: (_ for _ in ()).throw(RuntimeError("429 Too Many Requests")))
-    with pytest.raises(dl.DataUnavailable) as err:
+    monkeypatch.setattr(dl, "fetch_from_yahoo", lambda t: (_ for _ in ()).throw(RuntimeError(
+        "Failed to perform, curl: (7) CONNECT tunnel failed. See https://curl.se/libcurl/c/libcurl-errors.html")))
+    with pytest.warns(UserWarning, match="curl"), pytest.raises(dl.DataUnavailable) as err:   # detail: log only
         dl.get_company_raw("RACE.MI")         # not in the S&P 500: no saved copy
-    assert "no saved copy" in str(err.value) and "the S&P 500 and the default set" in str(err.value)
+    assert str(err.value) == "Couldn't download RACE.MI and there is no saved copy."
+
+
+def test_no_technical_error_text_reaches_the_user(monkeypatch, tmp_path):
+    """Whatever fails (a company, the risk-free rate, a file that cannot be read), no curl text is shown."""
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(config, "SNAPSHOT_DIR", tmp_path / "snapshot")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("curl: (7) CONNECT tunnel failed, see libcurl")
+    good = make_data(["AAA"])["companies"]
+    real = dl.load_company
+    monkeypatch.setattr(dl, "fetch_from_yahoo", fail)
+    monkeypatch.setattr(dl, "fetch_risk_free_from_yahoo", fail)
+    monkeypatch.setattr(dl, "load_company", lambda t, *a: good[t] if t in good else fail() if t == "ODD" else real(t, *a))
+    with pytest.warns(UserWarning, match="curl"):
+        data = dl.load_all(["AAA", "XXXX", "ODD"])
+    assert data["errors"] == {"XXXX": "Couldn't download XXXX and there is no saved copy.",
+                              "ODD": "Couldn't read the data of ODD."}
+    shown = " ".join(w["text"] for w in summary.analysis_warnings(data, "AAA", ["XXXX", "ODD"]))
+    assert "Couldn't download XXXX" in shown and "risk-free rate could not be downloaded" in shown
+    assert "curl" not in shown
 
 
 # --- currencies ---------------------------------------------------------------------

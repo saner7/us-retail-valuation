@@ -25,7 +25,7 @@ CSS = """<style>
   .st-key-figures [data-testid="stColumn"] + [data-testid="stColumn"] {border-left: 1px solid #d5dcd9; padding-left: 1.1rem;}
 }
 /* Notices stay readable but no longer outweigh the numbers */
-[data-testid="stMain"] [data-testid="stAlert"] p {font-size: 0.875rem; line-height: 1.5;}
+[data-testid="stMain"] [data-testid="stAlert"] :is(p, li) {font-size: 0.875rem; line-height: 1.5;}
 [data-testid="stMain"] [data-testid="stAlertContainer"] {padding: 0.7rem 0.9rem;}
 [data-testid="stMainBlockContainer"] [data-testid="stCaptionContainer"] p,
 [data-testid="stMainBlockContainer"] [data-testid="stMarkdownContainer"] > p {max-width: 85ch;}
@@ -75,6 +75,15 @@ CSS = """<style>
   color: #0e2a24; box-shadow: 0 5px 14px rgba(0, 0, 0, 0.35);}
 [data-testid="stSidebar"] [data-testid="stBaseButton-primary"]:active:not(:disabled) {background-color: #bd9d60; border-color: #bd9d60; color: #0e2a24;}
 
+/* Heatmaps: where the chart is too narrow for its subtitle, the same text is shown below it, wrapped */
+[class*="st-key-heat-"] {container-type: inline-size; gap: 0;}
+[data-testid="stElementContainer"]:has(.chart-note) {display: none;}
+.chart-note {margin: 0 0 0.5rem; font-size: 0.8125rem; line-height: 1.45; color: #56635f;}
+@container (max-width: 480px) {
+  [data-testid="stElementContainer"]:has(.chart-note) {display: block;}
+  .gtitle tspan.line + tspan.line {display: none;}
+}
+
 .fin-wrap {overflow-x: auto; margin: 0 0 0.25rem;}
 .fin-wrap:focus-visible {outline: 2px solid #0b5d4b; outline-offset: 2px;}
 .fin {border-collapse: collapse; width: 100%; font-size: 0.875rem; line-height: 1.4; color: #17211e;}
@@ -97,6 +106,11 @@ CSS = """<style>
   [data-testid="stColumn"]:has([data-testid="stMetric"]) {min-width: calc(50% - 1rem); flex: 1 1 calc(50% - 1rem);}
   .fin tbody th {position: sticky; left: 0; background: #fff; white-space: normal; min-width: 8.5rem;}
   .fin tr.hl > th {background: #eaf3f0;}
+  /* Football field: the price labels move above their bar, clear of the Bear / Bull triangles and the row
+     names. The last label is the current price; it makes room. The white edge keeps them readable on the dashed line. */
+  .st-key-football .annotation-text {paint-order: stroke; stroke: #fff; stroke-width: 4px;}
+  .st-key-football .annotation:not(:last-child) {transform: translateY(-20px);}
+  .st-key-football .annotation:last-child {transform: translateY(-10px);}
 }
 </style>"""
 
@@ -145,8 +159,17 @@ def table(df: pd.DataFrame, where=st, **kwargs):
     where.html(table_html(df, **kwargs))
 
 
-def vs_price(value, price) -> dict:
+def heatmap(fig, key: str, where=st):
+    """A heatmap whose subtitle moves below the chart when the chart is narrow."""
+    box = where.container(key=f"heat-{key}")
+    box.plotly_chart(fig, width="stretch")
+    box.html(f'<p class="chart-note">{fig.layout.title.text.split("<sup>")[1].split("</sup>")[0]}</p>')
+
+
+def vs_price(value, price, not_meaningful: bool = False) -> dict:
     """Arguments for st.metric: distance from the share price, blue above and red below (as in the charts)."""
+    if not_meaningful:
+        return {"delta": "not meaningful", "delta_color": "off", "delta_arrow": "off"}
     if value is None or value != value or not price or price != price:
         return {}
     up = value / price - 1

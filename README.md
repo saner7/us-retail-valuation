@@ -112,6 +112,15 @@ group) or type any Yahoo Finance ticker and its peers.
 - **Sensitivity tables**: WACC ±2% (0.5% steps) × terminal growth ±1% (0.5% steps), and
   WACC × exit multiple ±2x (1x steps), shown as heatmaps colored around the current price.
 - A warning is shown when the terminal value is more than 75% of enterprise value.
+- A second warning appears when the exit multiple implies perpetual growth above 3.5%
+  (`IMPLIED_GROWTH_WARNING` in `config.py`).
+- **Not meaningful values**: a share cannot be worth less than zero. If the equity value is zero or
+  negative (for example Boeing, whose projected cash flows are negative), the value per share is
+  N/A with the reason in the Summary, DCF and Scenarios tabs, the charts and the Excel file. The
+  probability-weighted value is then N/A too. If only the low end of a football field bar is
+  negative, the bar starts at $0.
+- **Small peer groups**: with fewer than 4 valid peers behind a multiple the app warns, and says
+  that the default exit multiple rests on the same few companies.
 
 ### App, football field and Excel export (Stage 4)
 - **Streamlit app** (`app.py`) with eight tabs: Summary, DCF, LBO, M&A, Scenarios, Comps, Precedent

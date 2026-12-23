@@ -71,7 +71,7 @@ STALE_STATEMENT_MONTHS = 15      # latest annual report older than this = stale
 # --- Comparable companies (Stage 2) ----------------------------------------
 # With at least this many valid peers we use the 25th-75th percentile as the
 # valuation range; with fewer, percentiles are not meaningful so we use min-max.
-MIN_PEERS_FOR_QUARTILES = 4
+MIN_PEERS_FOR_QUARTILES = 4   # below this the app also warns about the small group
 
 # Multiples above these caps are treated as "not meaningful" (NM) and excluded,
 # e.g. a P/E of 400x because earnings were almost zero that year.
@@ -113,6 +113,7 @@ SENS_MULTIPLE_RANGE, SENS_MULTIPLE_STEP = 2.0, 1.0
 
 # Warn if the terminal value is more than this share of enterprise value
 TERMINAL_VALUE_WARNING = 0.75
+IMPLIED_GROWTH_WARNING = 0.035   # warn if the exit multiple implies more perpetual growth than this
 
 # --- Scenarios (Stage B) ----------------------------------------------------
 # Bear / Base / Bull differ in operating performance only; the WACC is the same

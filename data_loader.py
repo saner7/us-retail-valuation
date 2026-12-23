@@ -100,7 +100,8 @@ class YahooEmpty(Exception):
 
 
 class DataUnavailable(Exception):
-    """The download failed and there is no cached or saved copy to fall back on."""
+    """The download failed and there is no cached or saved copy to fall back on.
+    The message is shown to the user, so it never contains the technical error."""
 
 
 # ---------------------------------------------------------------------------
@@ -278,18 +279,14 @@ def get_company_raw(ticker: str, refresh: bool = False) -> dict:
     except Exception as e:
         fallback = cached or load_company_cache(ticker, config.SNAPSHOT_DIR)
         if fallback is None and isinstance(e, YahooEmpty):
-            raise DataUnavailable(str(e)) from e
+            raise DataUnavailable(str(e)) from e          # our own message, already readable
         if fallback:
             source = "old cache" if cached else "snapshot"
             fallback["meta"]["data_source"] = source
             warnings.warn(f"{ticker}: download failed ({e}); using {source} from {fallback['meta']['fetched_at']}")
             return fallback
-        saved = snapshot_tickers()
-        raise DataUnavailable(
-            f"{ticker}: the download from Yahoo Finance failed ({str(e)[:120]}) and there is no saved copy "
-            f"of its data. Saved fallback data exists for {len(saved)} companies (the S&P 500 and the default "
-            f"set, e.g. {', '.join(saved[:3]) or 'none'}). "
-            f"Yahoo often blocks shared cloud servers for a while: try again later.") from e
+        warnings.warn(f"{ticker}: download failed ({e}); no saved copy")       # technical detail: server log only
+        raise DataUnavailable(f"Couldn't download {ticker} and there is no saved copy.") from e
 
 
 def snapshot_date(ticker: str) -> str | None:
@@ -764,8 +761,11 @@ def load_all(tickers=None, refresh: bool = False) -> dict:
     for t in tickers:
         try:
             companies[t] = load_company(t, overrides, refresh)
-        except Exception as e:
+        except (TickerNotFound, DataUnavailable) as e:       # messages written for the user
             errors[t] = str(e)
+        except Exception as e:
+            warnings.warn(f"{t}: could not be loaded ({type(e).__name__}: {e})")
+            errors[t] = f"Couldn't read the data of {t}."
     target = tickers[0]
     currency = companies[target]["meta"].get("currency") if target in companies else None
     currency = currency or "USD"

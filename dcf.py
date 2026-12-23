@@ -235,12 +235,29 @@ def exit_multiple_terminal_value(final_ebitda: float, multiple: float) -> float:
 
 def implied_growth(terminal_value: float, final_fcff: float, wacc_rate: float) -> float:
     """The perpetual growth rate that an exit-multiple terminal value implies
-    (solve the Gordon formula for g). Useful sanity check."""
+    (solve the Gordon formula for g). Useful sanity check.
+    NaN if the terminal value or the final cash flow is not positive: no growth rate explains it."""
+    if terminal_value <= 0 or final_fcff <= 0:
+        return np.nan
     return (terminal_value * wacc_rate - final_fcff) / (terminal_value + final_fcff)
 
 
 def implied_exit_multiple(terminal_value: float, final_ebitda: float) -> float:
+    if terminal_value <= 0 or final_ebitda <= 0:
+        return np.nan
     return terminal_value / final_ebitda
+
+
+def not_meaningful_reason(ev: float, net_debt: float) -> str | None:
+    """Why a value per share cannot be shown, or None if it can. A share cannot be worth
+    less than zero, so an equity value of zero or less is "not meaningful", not a price."""
+    if not ev - net_debt <= 0:          # also covers NaN (a missing input, explained elsewhere)
+        return None
+    if ev <= 0:
+        return (f"the projected cash flows are negative, which makes the enterprise value ({dl.fmt_number(ev)}) "
+                "and the equity value negative")
+    return (f"net debt ({dl.fmt_number(net_debt)}) is larger than the enterprise value ({dl.fmt_number(ev)}), "
+            "which makes the equity value negative")
 
 
 # ---------------------------------------------------------------------------
@@ -257,6 +274,10 @@ def run_dcf(base_revenue: float, assumptions: dict, wacc_rate: float, terminal_g
         convention it is discounted at N - 0.5, like the last cash flow.
       - Exit multiple: TV is a sale price at a point in time (end of year N),
         so it is always discounted at N.
+
+    If the equity value is zero or negative, value_per_share and upside are NaN (shown as
+    N/A) and "not_meaningful" says why; "raw_value_per_share" keeps the plain division
+    for the reverse DCF solver.
     """
     mid_year = config.MID_YEAR_CONVENTION if mid_year is None else mid_year
     proj = project(base_revenue, assumptions)
@@ -278,18 +299,22 @@ def run_dcf(base_revenue: float, assumptions: dict, wacc_rate: float, terminal_g
         pv_tv = tv[method] * float(discount_factors(wacc_rate, [tv_period[method]])[0])
         ev = sum_pv_fcff + pv_tv
         equity = ev - net_debt
-        per_share = equity / shares
+        raw_per_share = equity / shares
+        reason = not_meaningful_reason(ev, net_debt)
+        per_share = np.nan if reason else raw_per_share
         results[method] = {
             "terminal_value": tv[method],
             "tv_discount_period": tv_period[method],
             "pv_terminal_value": pv_tv,
             "sum_pv_fcff": sum_pv_fcff,
             "enterprise_value": ev,
-            "tv_share_of_ev": pv_tv / ev if ev else np.nan,
+            "tv_share_of_ev": pv_tv / ev if ev > 0 else np.nan,
             "net_debt": net_debt,
             "equity_value": equity,
             "shares": shares,
             "value_per_share": per_share,
+            "raw_value_per_share": raw_per_share,
+            "not_meaningful": reason,
             "upside": per_share / price - 1,
         }
     # Cross-checks: what each method implies about the other
@@ -308,11 +333,20 @@ def dcf_warnings(results: dict, wacc_rate: float, growth: float) -> list:
     if growth >= wacc_rate:
         out.append("Terminal growth must be below WACC: the Gordon growth value is not defined.")
     for method, label in [("gordon", "Gordon growth"), ("exit", "Exit multiple")]:
+        if results[method]["not_meaningful"]:
+            out.append(f"{label}: the value per share is N/A (not meaningful) because "
+                       f"{results[method]['not_meaningful']}.")
+            continue
         share = results[method]["tv_share_of_ev"]
         if not math.isnan(share) and share > config.TERMINAL_VALUE_WARNING:
             out.append(f"{label}: terminal value is {share:.0%} of enterprise value "
                        f"(above {config.TERMINAL_VALUE_WARNING:.0%}). The result depends heavily "
                        f"on long-term assumptions.")
+    implied = results["exit"]["implied_growth"]
+    if not results["exit"]["not_meaningful"] and implied > config.IMPLIED_GROWTH_WARNING:
+        out.append(f"Exit multiple: it implies that cash flows grow {implied:.1%} a year forever (above "
+                   f"{config.IMPLIED_GROWTH_WARNING:.1%}; the terminal growth assumption is {growth:.1%}). No company "
+                   "can outgrow the economy forever, so read this value as optimistic or lower the exit multiple.")
     return out
 
 
@@ -356,7 +390,7 @@ def implied_by_price(run_kwargs: dict, key: str, method: str, low: float, high: 
     target_price = run_kwargs["price"] if target_price is None else target_price
 
     def gap(x):
-        return run_dcf(**{**run_kwargs, key: x})[method]["value_per_share"] - target_price
+        return run_dcf(**{**run_kwargs, key: x})[method]["raw_value_per_share"] - target_price
 
     g_low, g_high = gap(low), gap(high)
     if any(math.isnan(v) for v in (g_low, g_high)) or g_low * g_high > 0:
