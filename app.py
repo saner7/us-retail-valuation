@@ -1187,11 +1187,11 @@ with tab_ma:
                                    horizontal=True)
             year = 1 if w2.radio("Year", ["Year 1", "Year 2"], key="ma_year", horizontal=True) == "Year 1" else 2
             basis = "gaap" if basis_label == merger.LABEL_INCL else "cash"
-            st.plotly_chart(
+            ui.titled_chart(
                 charts.eps_waterfall(merger.bridge(r, acq, year, basis),
                                      f"{acq['ticker']} Year {year} EPS bridge, {basis_label}: from standalone to "
                                      f"pro forma ({'example deal: ' + acq['ticker'] + ' / ' + tgt['ticker'] if example_mode else 'hypothetical deal for ' + ma_target})",
-                                     CCY), width="stretch")
+                                     CCY), key="eps-bridge")
 
             # --- quick check ---------------------------------------------------------------
             st.subheader("Quick check")
@@ -1319,13 +1319,15 @@ with tab_comps:
         "Method": ffc["method"].values,
         "Peer multiple (low / median / high)": [" / ".join(mult(r[c]) for c in ["multiple_low", "multiple_median", "multiple_high"])
                                                 for _, r in ffc.iterrows()],
-        "Value per share (low / median / high)": [" / ".join(cur(r[c]) for c in ["price_low", "price_median", "price_high"])
+        "Value per share (low / median / high)": [" / ".join(cur(comps.price_or_na(r[c])) for c in ["price_low", "price_median", "price_high"])
                                                   for _, r in ffc.iterrows()],
-        "Upside at median": ffc["upside_median"].map(pct).values,
+        "Upside at median": ffc["upside_median"].where(ffc["price_median"] > 0).map(pct).values,
     }, index=ffc["multiple"].values)
     ui.table(view, text=["Method"], label="Implied value per share by multiple")
 
     bridge = comps.bridge_table(companies, TARGET, PEERS)
+    if na_notes := comps.bridge_notes(bridge):
+        st.warning("**N/A = not meaningful.** A share cannot be worth less than zero, so no value per share is shown where the equity value is negative:\n\n" + "\n".join(f"- {n}" for n in na_notes))
     choice = st.selectbox("Bridge for", [comps.LABELS[k] for k in comps.MULTIPLES], index=1)
     b = bridge[choice].copy().astype(object)
     for step in b.index:
@@ -1400,11 +1402,13 @@ with tab_prec:
                 "- Net debt": [money(b["net_debt"])] * 3,
                 "= Implied equity value": [money(x) for x in b["equity_value"]],
                 "/ Shares outstanding": [money(b["shares"])] * 3,
-                "= Implied value per share": [cur(x) for x in b["per_share"]],
-                "Upside vs current price": [pct(x / price - 1) for x in b["per_share"]]}
+                "= Implied value per share": [cur(comps.price_or_na(x)) for x in b["per_share"]],
+                "Upside vs current price": [pct(comps.price_or_na(x) / price - 1) for x in b["per_share"]]}
         ui.table(pd.DataFrame(rows, index=["Low", "Median", "High"]).T, label="Precedents bridge to value per share",
                  total=["= Implied enterprise value", "= Implied equity value"],
                  highlight=["= Implied value per share"])
+        if na_note := comps.negative_equity_note("EV / EBITDA", b["equity_value"], b["net_debt"]):
+            st.warning("**N/A = not meaningful.** A share cannot be worth less than zero, so no value per share is shown where the equity value is negative. " + na_note)
         st.caption(f"Range: {pv['method'].replace('peers', 'deals')}, the same rule as the comps.")
 
     if TARGET in config.PRECEDENT_SELECTED_FOR and uploaded is None and not prec_error:   # describes the built-in deals

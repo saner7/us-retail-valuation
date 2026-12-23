@@ -118,7 +118,7 @@ group) or type any Yahoo Finance ticker and its peers.
   negative (for example Boeing, whose projected cash flows are negative), the value per share is
   N/A with the reason in the Summary, DCF and Scenarios tabs, the charts and the Excel file. The
   probability-weighted value is then N/A too. If only the low end of a football field bar is
-  negative, the bar starts at $0.
+  negative, the bar starts at $0. The Comps and Precedent Transactions tables follow the same rule.
 - **Small peer groups**: with fewer than 4 valid peers behind a multiple the app warns, and says
   that the default exit multiple rests on the same few companies.
 

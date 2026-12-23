@@ -854,11 +854,13 @@ def _bridge_sheet(wb, data, target, peers, ccy):
             if "multiple" in step:
                 _put(ws, i, j, x, FMT_MULT)
             elif "Upside" in step:
-                _put(ws, i, j, x, FMT_PCT)
+                _put(ws, i, j, _na(x), FMT_PCT)
             elif "per share" in step:
-                _put(ws, i, j, x, price_format(ccy))
+                _put(ws, i, j, _na(x), price_format(ccy))
             else:
                 _put(ws, i, j, None if pd.isna(x) else x / M, FMT_MONEY)
+    for i, note in enumerate(comps.bridge_notes(b), start=6 + len(b.index)):
+        _put(ws, i, 1, f"N/A = not meaningful. {note}", font=NOTE)
     _widths(ws, {"A": 30, **{get_column_letter(i): 15 for i in range(2, 2 + len(b.columns))}})
 
 
@@ -905,12 +907,15 @@ def _precedents_sheet(wb, deals: pd.DataFrame, mask: pd.Series, applies: bool, t
                  ("- Net debt", [b["net_debt"] / M] * 3, FMT_MONEY),
                  ("= Implied equity value", [x / M for x in b["equity_value"]], FMT_MONEY),
                  ("/ Shares outstanding (m)", [b["shares"] / M] * 3, FMT_MONEY),
-                 (f"= Implied value per share ({ccy})", b["per_share"], price_format(ccy))]
+                 (f"= Implied value per share ({ccy})", [_na(comps.price_or_na(x)) for x in b["per_share"]],
+                  price_format(ccy))]
         for i, (label, vals, f) in enumerate(lines, start=row + 1):
             _put(ws, i, 1, label, bold=label.startswith("= Implied value"))
             for j, x in enumerate(vals, start=2):
                 _put(ws, i, j, x, f)
         _put(ws, row + len(lines) + 1, 1, f"Range: {v['method'].replace('peers', 'deals')}.", font=NOTE)
+        if note := comps.negative_equity_note("EV / EBITDA", b["equity_value"], b["net_debt"]):
+            _put(ws, row + len(lines) + 2, 1, f"N/A = not meaningful. {note}", font=NOTE)
     _widths(ws, {"A": 34, "B": 12, "C": 22, "D": 30, "E": 11, "F": 10, "G": 16, "H": 10, "I": 9, "J": 10,
                  "K": 12, "L": 12, "M": 40, "N": 120})
 

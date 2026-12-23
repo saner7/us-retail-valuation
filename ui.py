@@ -84,6 +84,16 @@ CSS = """<style>
   .gtitle tspan.line + tspan.line {display: none;}
 }
 
+/* Charts with a long title: where it does not fit, it is shown as wrapped text above the chart instead */
+[class*="st-key-titled-"] {container-type: inline-size; gap: 0;}
+[data-testid="stElementContainer"]:has(.chart-title) {display: none;}
+.chart-title {margin: 0; font-family: "Source Serif", Georgia, serif; font-size: 1.0625rem; font-weight: 700; line-height: 1.35;
+  color: #17211e;}
+@container (max-width: 980px) {
+  [data-testid="stElementContainer"]:has(.chart-title) {display: block;}
+  [class*="st-key-titled-"] .gtitle {display: none;}
+}
+
 .fin-wrap {overflow-x: auto; margin: 0 0 0.25rem;}
 .fin-wrap:focus-visible {outline: 2px solid #0b5d4b; outline-offset: 2px;}
 .fin {border-collapse: collapse; width: 100%; font-size: 0.875rem; line-height: 1.4; color: #17211e;}
@@ -164,6 +174,13 @@ def heatmap(fig, key: str, where=st):
     box = where.container(key=f"heat-{key}")
     box.plotly_chart(fig, width="stretch")
     box.html(f'<p class="chart-note">{fig.layout.title.text.split("<sup>")[1].split("</sup>")[0]}</p>')
+
+
+def titled_chart(fig, key: str):
+    """A chart whose long title becomes wrapped text above it when the chart is narrow."""
+    box = st.container(key=f"titled-{key}")
+    box.html(f'<p class="chart-title">{escape(fig.layout.title.text)}</p>')
+    box.plotly_chart(fig, width="stretch")
 
 
 def vs_price(value, price, not_meaningful: bool = False) -> dict:
