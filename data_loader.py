@@ -136,7 +136,8 @@ def fetch_from_yahoo(ticker: str) -> dict:
             time.sleep(config.YAHOO_RETRY_PAUSE)
             tk = yf.Ticker(ticker)
     if _is_empty(info):
-        if ticker.upper() in known_tickers():
+        # a symbol with a saved copy is a real one too (e.g. BJ, which is not in the S&P 500)
+        if ticker.upper() in known_tickers() or snapshot_date(ticker.upper()):
             raise YahooEmpty(f"Yahoo Finance did not return data for {ticker}. This is usually a temporary block "
                              "on the hosting server, not a wrong ticker. Wait a minute and press Analyze again, "
                              "or run the app locally.")

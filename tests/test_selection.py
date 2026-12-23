@@ -44,6 +44,15 @@ def test_unknown_symbol_is_reported_not_crashed(monkeypatch):
         dl.fetch_from_yahoo("SPY")
 
 
+def test_empty_answer_for_a_peer_outside_the_sp500_uses_the_saved_copy(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(config, "YAHOO_RETRY_PAUSE", 0)
+    monkeypatch.setattr(dl.yf, "Ticker", lambda t: FakeTicker({}))
+    assert "BJ" not in dl.known_tickers()
+    with pytest.warns(UserWarning, match="using snapshot"):
+        assert dl.get_company_raw("BJ")["meta"]["data_source"] == "snapshot"
+
+
 def test_one_failing_company_is_left_out(monkeypatch, tmp_path):
     good = make_data(["AAA", "BBB"])["companies"]
 
