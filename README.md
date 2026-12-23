@@ -19,7 +19,7 @@ group) or type any Yahoo Finance ticker and its peers.
 > investment banking.
 
 ![App screenshot](docs/screenshot.png)
-*Summary tab: football field with comps, precedent transactions, LBO and DCF (Bear / Bull markers), DCF results and the reverse DCF box (data downloaded 12 October 2026; share prices are the 9 October close).*
+*Summary tab: value per share by method and the football field with comps, precedent transactions, LBO and DCF (Bear / Bull markers). Saved data of 13 October 2026, so the figures differ slightly from the 12 October ones quoted below.*
 
 ## Status
 
@@ -114,11 +114,14 @@ group) or type any Yahoo Finance ticker and its peers.
 - A warning is shown when the terminal value is more than 75% of enterprise value.
 
 ### App, football field and Excel export (Stage 4)
-- **Streamlit app** (`app.py`) with seven tabs: Summary, DCF, LBO, Scenarios, Comps, Precedent
+- **Streamlit app** (`app.py`) with eight tabs: Summary, DCF, LBO, M&A, Scenarios, Comps, Precedent
   Transactions, Data & quality. Every DCF and
   WACC assumption is in the sidebar, with its default and the history it comes from in the help
   text. Revenue growth and the EBITDA margin are set by a start (Year 1) and an end (Year 5)
   value; an optional year-by-year table overrides individual years.
+- **Design**: the theme (colors, font) is in `.streamlit/config.toml`, the tables and the small stylesheet
+  in `ui.py`. Green is the interface accent; blue and red only mean above / below the current price (or
+  accretive / dilutive). In the LBO and M&A tabs the results come first and the inputs below them.
 - **Football field**, top to bottom: 52-week trading range, comps EV/EBITDA, P/E and EV/Sales
   (peer 25th-75th percentile, tick at the median), precedent transactions EV/EBITDA (when they
   apply, see Stage C), LBO (maximum price for a 25% to 15% IRR, tick at 20%), DCF exit multiple and DCF Gordon growth (WACC ±0.5% x exit multiple ±1x or
@@ -546,6 +549,8 @@ comps.py               trading multiples, peer statistics, implied value bridge
 dcf.py                 projection, FCFF, WACC, terminal value, sensitivity tables
 summary.py             football field data, reverse DCF, app inputs -> model
 charts.py              Plotly charts (football field, sensitivity heatmap, scenarios)
+ui.py                  look of the app: stylesheet and financial statement tables
+static/fonts/          IBM Plex Sans (SIL Open Font License), served by the app itself
 scenarios.py           Bear / Base / Bull scenarios and the probability-weighted value
 precedents.py          precedent transactions: loading, filters, EV/EBITDA range
 lbo.py                 LBO: sources & uses, debt schedule, IRR / MOIC, maximum price
