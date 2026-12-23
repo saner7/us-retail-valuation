@@ -7,9 +7,12 @@ import subprocess
 
 import pandas as pd
 import pytest
+import streamlit as st
 from openpyxl import load_workbook
+from streamlit.testing.v1 import AppTest
 
 import charts
+import comps
 import config
 import data_loader as dl
 import dcf
@@ -139,6 +142,55 @@ def test_excel_formulas_show_na(tmp_path):
     runs = football(data, summary.default_choices(data))[1]
     weighted = scenarios.results_table(runs, config.SCENARIO_WEIGHTS).loc["exit_value", "weighted"]
     assert normal["Scenarios"]["E29"].value == pytest.approx(weighted, rel=1e-9)
+
+
+def indebted():
+    """TGT with so much debt that EV/Sales is negative at the low and median multiple only."""
+    data = make_data()
+    b = comps.bridge_table(data["companies"], "TGT", config.PEERS)["EV / Sales"].loc["= Implied enterprise value"]
+    assert b["Median"] < b["High"]
+    data["companies"]["TGT"]["values"]["net_debt"] = (b["Median"] + b["High"]) / 2
+    return data
+
+
+def test_comps_bridge_shows_na_with_the_reason():
+    b = comps.bridge_table(indebted()["companies"], "TGT", config.PEERS)
+    ev_sales = b["EV / Sales"]
+    for step in ("= Implied value per share", "Upside vs current price"):
+        assert list(ev_sales.loc[step].isna()) == [True, True, False]
+    assert ev_sales.loc["= Implied equity value", "Low"] < 0                          # the step itself keeps its sign
+    assert b["P / E"].loc["= Implied value per share"].notna().all()                  # no net debt in this one
+    notes = comps.bridge_notes(b)
+    assert any(n.startswith("EV / Sales (low, median): net debt (") for n in notes)
+    assert comps.bridge_notes(comps.bridge_table(make_data()["companies"], "TGT", config.PEERS)) == []
+
+
+def test_comps_and_precedent_sheets_show_na():
+    data = indebted()
+    data["companies"]["TGT"]["values"]["net_debt"] *= 100                             # every EV multiple is negative
+    wb = load_workbook(io.BytesIO(export.build_workbook(data, summary.default_choices(data))))
+    for name, label in (("Bridge", "= Implied value per share"), ("Precedents", "= Implied value per share (USD)")):
+        rows = {r[0].value: [c.value for c in r[1:4]] for r in wb[name].iter_rows() if r[0].value}
+        assert rows[label] == ["N/A"] * 3
+        assert any(str(k).startswith("N/A = not meaningful. EV / ") for k in rows)
+
+
+def test_app_tables_show_no_negative_value_per_share(monkeypatch):
+    data = indebted()
+    data["companies"]["TGT"]["values"]["net_debt"] *= 100
+    monkeypatch.setattr(dl, "load_all", lambda *a, **k: data)
+    monkeypatch.setattr(dl, "load_overrides", lambda path=None: pd.DataFrame(columns=dl.OVERRIDE_COLUMNS))
+    st.cache_data.clear()
+    at = AppTest.from_file("../app.py", default_timeout=60).run()
+    st.cache_data.clear()
+    assert not at.exception
+    warnings = [w.value for w in at.warning]
+    assert any("N/A = not meaningful" in w and "- EV / Sales (low, median, high)" in w for w in warnings)         # Comps
+    assert any("N/A = not meaningful" in w and "negative. EV / EBITDA (low, median, high)" in w for w in warnings)  # Precedents
+    for label in ("Implied value per share by multiple", "EV / EBITDA bridge to value per share",
+                  "Precedents bridge to value per share"):
+        table = next(h.proto.body for h in at.get("html") if f'aria-label="{label}"' in h.proto.body)
+        assert "N/A" in table and "$-" not in table, label
 
 
 # --- 2) small peer group -----------------------------------------------------------------

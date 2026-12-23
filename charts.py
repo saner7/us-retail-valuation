@@ -144,7 +144,7 @@ def eps_waterfall(bridge: pd.DataFrame, title: str, currency: str = "USD") -> go
         title={"text": title, "x": 0, "font": TITLE_FONT}, showlegend=False, plot_bgcolor=SURFACE, paper_bgcolor=SURFACE, font=FONT,
         yaxis={"title": f"EPS ({currency})", "tickprefix": sym, "range": [lo - pad, hi + pad], "gridcolor": GRID,
                "zeroline": False, "tickfont": {"color": MUTED}},
-        xaxis={"tickfont": {"color": INK, "size": 11}, "tickangle": 0},
+        xaxis={"tickfont": {"color": INK, "size": 11}, "autotickangles": [0, 90]},     # upright only where they overlap
         margin={"l": 70, "r": 20, "t": 70, "b": 100}, height=450)
     return fig
 

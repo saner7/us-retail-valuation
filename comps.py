@@ -182,9 +182,31 @@ def implied_value(target_values: dict, multiple_name: str, multiples: tuple) -> 
     return result
 
 
+def price_or_na(x: float) -> float:
+    """A share cannot be worth less than zero: a value of zero or less is shown as N/A."""
+    return x if x > 0 else np.nan
+
+
+def negative_equity_note(label: str, equity: list, net_debt: float) -> str | None:
+    """Why the low / median / high value per share of a multiple is N/A, or None if none is negative."""
+    cases = [c for c, e in zip(("low", "median", "high"), equity) if e <= 0]
+    if not cases:
+        return None
+    return (f"{label} ({', '.join(cases)}): net debt ({dl.fmt_number(net_debt)}) is larger than the implied "
+            "enterprise value, which makes the equity value negative.")
+
+
+def bridge_notes(bridge: pd.DataFrame) -> list:
+    """The reasons for every N/A that comes from a negative equity value in bridge_table()."""
+    notes = [negative_equity_note(m, bridge[m].loc["= Implied equity value"], bridge[m].loc["- Net debt"].iloc[0])
+             for m in bridge.columns.get_level_values(0).unique()]
+    return [n for n in notes if n]
+
+
 def football_field_rows(companies: dict, target: str = None, peers: list = None) -> pd.DataFrame:
     """One row per multiple: the low / median / high implied share price for the
-    target, plus the method used. This is the main output of Stage 2."""
+    target, plus the method used. This is the main output of Stage 2. Prices can be
+    negative here (summary.py needs the sign); price_or_na() turns those into N/A for display."""
     target = target or config.TARGET
     peers = peers or config.PEERS
     table, _ = multiples_table(companies)
@@ -231,8 +253,8 @@ def bridge_table(companies: dict, target: str = None, peers: list = None) -> pd.
                 "- Net debt": r["net_debt"],
                 "= Implied equity value": r["equity_value"][i],
                 "/ Shares outstanding": r["shares"],
-                "= Implied value per share": r["per_share"][i],
-                "Upside vs current price": r["per_share"][i] / tv["price"] - 1,
+                "= Implied value per share": price_or_na(r["per_share"][i]),
+                "Upside vs current price": price_or_na(r["per_share"][i]) / tv["price"] - 1,
             }
     return pd.DataFrame(columns)
 
