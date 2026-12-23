@@ -501,7 +501,7 @@ mtable, exclusions = comps.multiples_table(companies)
 pstats = comps.peer_stats(mtable, PEERS)
 price = tv["price"]
 
-head_title, head_price = st.columns([3, 1], vertical_alignment="center")
+head_title, head_price = st.columns([3, 1], vertical_alignment="bottom")
 head_title.title(f"{NAME} ({TARGET}) valuation")
 range_52w = [tv.get("low_52w"), tv.get("high_52w")]
 head_price.metric("Current share price", cur(price),
@@ -547,7 +547,7 @@ with tab_summary:
     if ev_ebitda is not None:
         methods.insert(0, ("Comps: EV/EBITDA", ev_ebitda["mid"]))
     st.subheader("Value per share by method")
-    for col, (label, value) in zip(st.columns(len(methods)), methods):
+    for col, (label, value) in zip(st.container(key="figures").columns(len(methods)), methods):
         col.metric(label, cur(value), **ui.vs_price(value, price))
 
     st.plotly_chart(charts.football_field(ff, price, f"{TARGET} football field: value per share", CCY),
