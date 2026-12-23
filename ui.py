@@ -54,6 +54,10 @@ CSS = """<style>
   [data-test-script-state="running"] [data-testid="stSidebar"] [data-testid="stBaseButton-primary"]::after {content: none;}
 }
 
+/* Streamlit darkens the accent almost to black on hover: use a brighter green instead (white text 6:1) */
+[data-testid="stBaseButton-primary"]:hover:not(:disabled) {background-color: #0e7059; border-color: #0e7059;}
+[data-testid="stBaseButton-primary"]:active:not(:disabled) {background-color: #094c3d; border-color: #094c3d;}
+
 .fin-wrap {overflow-x: auto; margin: 0 0 0.25rem;}
 .fin-wrap:focus-visible {outline: 2px solid #0b5d4b; outline-offset: 2px;}
 .fin {border-collapse: collapse; width: 100%; font-size: 0.875rem; line-height: 1.35; color: #17211e;}
