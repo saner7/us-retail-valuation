@@ -27,6 +27,33 @@ CSS = """<style>
 [data-testid="stRadioOption"]:not([data-selected]) > div > div:first-child {box-shadow: 0 0 0 1px #7b8884; border-radius: 50%;}
 [data-testid="stTab"] p {font-size: 0.9375rem;}
 
+/* Buttons: lift on hover, press in on click, spring back on release (only transform and shadow move) */
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease-out,
+    background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;}
+@media (hover: hover) {
+  [data-testid="stBaseButton-primary"]:hover:not(:disabled) {transform: translateY(-2px); box-shadow: 0 5px 12px rgba(11, 93, 75, 0.28);}
+  [data-testid="stBaseButton-secondary"]:hover:not(:disabled) {transform: translateY(-1px); box-shadow: 0 3px 8px rgba(23, 33, 30, 0.12);}
+  [data-testid="stDownloadButton"] button:hover [data-testid="stIconMaterial"] {animation: icon-drop 480ms ease-out;}
+}
+[data-testid="stBaseButton-primary"]:active:not(:disabled),
+[data-testid="stBaseButton-secondary"]:active:not(:disabled) {transform: scale(0.97); box-shadow: none; transition-duration: 70ms;}
+[data-testid="stNumberInputStepUp"] svg, [data-testid="stNumberInputStepDown"] svg {transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);}
+[data-testid="stNumberInputStepUp"]:active svg, [data-testid="stNumberInputStepDown"]:active svg {transform: scale(0.75);}
+/* While the model recalculates, a light band crosses Analyze (after 0.3s, so quick updates do not flash) */
+[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {position: relative; overflow: hidden;}
+[data-test-script-state="running"] [data-testid="stSidebar"] [data-testid="stBaseButton-primary"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  animation: working 1.2s ease-in-out 300ms infinite;}
+@keyframes icon-drop {0% {transform: none;} 40% {transform: translateY(3px);} 70% {transform: translateY(-1px);} 100% {transform: none;}}
+@keyframes working {to {transform: translateX(100%);}}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid^="stBaseButton"], [data-testid^="stNumberInputStep"] svg {transition: none !important; transform: none !important;}
+  [data-testid="stDownloadButton"] button:hover [data-testid="stIconMaterial"] {animation: none;}
+  [data-test-script-state="running"] [data-testid="stSidebar"] [data-testid="stBaseButton-primary"]::after {content: none;}
+}
+
 .fin-wrap {overflow-x: auto; margin: 0 0 0.25rem;}
 .fin-wrap:focus-visible {outline: 2px solid #0b5d4b; outline-offset: 2px;}
 .fin {border-collapse: collapse; width: 100%; font-size: 0.875rem; line-height: 1.35; color: #17211e;}

@@ -122,6 +122,7 @@ group) or type any Yahoo Finance ticker and its peers.
 - **Design**: the theme (colors, font) is in `.streamlit/config.toml`, the tables and the small stylesheet
   in `ui.py`. Green is the interface accent; blue and red only mean above / below the current price (or
   accretive / dilutive). In the LBO and M&A tabs the results come first and the inputs below them.
+  Buttons respond to hover and click, except when the system asks for reduced motion.
 - **Football field**, top to bottom: 52-week trading range, comps EV/EBITDA, P/E and EV/Sales
   (peer 25th-75th percentile, tick at the median), precedent transactions EV/EBITDA (when they
   apply, see Stage C), LBO (maximum price for a 25% to 15% IRR, tick at 20%), DCF exit multiple and DCF Gordon growth (WACC ±0.5% x exit multiple ±1x or
